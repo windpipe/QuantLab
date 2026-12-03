@@ -254,5 +254,13 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
     avg query 3.616 ms.
   - `kronos-kronos-small-zeroshot` (RTX 3090): Hammer/Hanging margin +0.7541,
     Precision@20 = 0.09 / 0.0567 / 0.09, avg query 25.995 ms, full-year encode 17.3s/22.7s.
-  - Conclusion: Zero-shot Kronos-small does not beat CPU baseline on pure shape retrieval;
-    Contrastive LoRA fine-tuning (Phase B) is needed to align Kronos hidden states for pattern matching.
+- Implemented pure-PyTorch LoRA + scale-aware Projection Head (`quantlab/research/lora.py`)
+  and chronological purged Contrastive LoRA trainer (`quantlab/research/train_lora.py`,
+  `cli.py train-lora`). Trained `kronos-small-lora-v1` on RTX 3090 (Train 70% = 73,626
+  bars, 128-bar embargo, 10 epochs, 1.90M params, 12.88s; `short_loss` 2.402->1.759,
+  `mid_loss` 2.155->1.503).
+- Evaluated `kronos-small-lora-v1` on the same 105,180-bar BTC 5m snapshot:
+  Hammer/Hanging margin +0.6531, Precision@20 = 0.0933 / 0.055 / 0.095, avg query
+  25.554 ms. Slight lift over zero-shot on hammer/bullish_flag, still behind
+  `cpu-ohlcv-l32` (0.105 / 0.0783 / 0.1525, +1.3022 margin, 3.616 ms). Keeping
+  `cpu-ohlcv-l32` + FAISS as default scanner.

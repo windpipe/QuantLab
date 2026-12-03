@@ -43,11 +43,37 @@ def main():
     ev.add_argument("--top-k", type=int, default=20)
     ev.add_argument("--encoder", choices=("cpu", "kronos"), default="cpu")
     ev.add_argument("--kronos-repo", default=os.environ.get("KRONOS_REPO_PATH"))
+    ev.add_argument("--lora-path", default=None)
     ev.add_argument("--device", default="auto")
     ev.add_argument("--batch-size", type=int, default=64)
 
+    tr = sub.add_parser("train-lora", help="Train Phase B Contrastive LoRA adapter on Train 70% split")
+    tr.add_argument("--symbol", default="BTCUSDT")
+    tr.add_argument("--timeframe", default="5m")
+    tr.add_argument("--kronos-repo", required=True)
+    tr.add_argument("--output-name", default="kronos-small-lora-v1")
+    tr.add_argument("--epochs", type=int, default=8)
+    tr.add_argument("--batch-size", type=int, default=64)
+    tr.add_argument("--lr", type=float, default=3e-4)
+    tr.add_argument("--device", default="cuda:0")
+
     args = parser.parse_args()
     store = Store(args.data_root)
+    if args.command == "train-lora":
+        from .train_lora import train_kronos_lora
+        result = train_kronos_lora(
+            store,
+            kronos_repo=args.kronos_repo,
+            symbol=args.symbol,
+            timeframe=args.timeframe,
+            output_name=args.output_name,
+            device=args.device,
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            lr=args.lr,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
     if args.command == "eval":
         from .eval import evaluate_encoder
         enc = None
@@ -57,7 +83,12 @@ def main():
             if dev == "auto":
                 import torch
                 dev = "cuda:0" if torch.cuda.is_available() else "cpu"
-            enc = KronosPatternEncoder(kronos_repo=args.kronos_repo, device=dev, batch_size=args.batch_size)
+            enc = KronosPatternEncoder(
+                kronos_repo=args.kronos_repo,
+                lora_path=args.lora_path,
+                device=dev,
+                batch_size=args.batch_size,
+            )
         result = evaluate_encoder(store, args.symbol, args.timeframe, encoder=enc, top_k=args.top_k)
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return

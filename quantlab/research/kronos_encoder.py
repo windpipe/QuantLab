@@ -101,14 +101,14 @@ class KronosPatternEncoder:
 
         tokenizer = KronosTokenizer.from_pretrained(self.tokenizer_id).to(self.device).eval()
         backbone = Kronos.from_pretrained(self.model_id).to(self.device).eval()
+        proj_head = None
         if self.lora_path:
-            try:
-                from peft import PeftModel
-            except ImportError as exc:
-                raise KronosUnavailableError("Loading a LoRA adapter requires `peft`.") from exc
-            backbone = PeftModel.from_pretrained(backbone, self.lora_path).to(self.device).eval()
+            from .lora import load_lora_bundle
+
+            proj_head, cfg = load_lora_bundle(Path(self.lora_path), backbone, device=self.device)
+            self.dim = int(cfg["dim"])
         self._backend = _UpstreamKronosBackend(
-            tokenizer=tokenizer, backbone=backbone, device=self.device, batch_size=self.batch_size
+            tokenizer=tokenizer, backbone=backbone, device=self.device, batch_size=self.batch_size, proj_head=proj_head
         )
         return self._backend
 
@@ -148,6 +148,8 @@ class KronosPatternEncoder:
         backend = self._ensure_backend()
         if isinstance(backend, _UpstreamKronosBackend):
             norm_batch = _prepare_kronos_6ch(windows)
+            if backend.proj_head is not None:
+                return backend.encode_projected(norm_batch, scale=scale)
         else:
             norm_batch = np.stack([normalize_window_ohlcv(w) for w in windows], axis=0)
         hidden = np.asarray(backend.encode_hidden(norm_batch), dtype=np.float32)
@@ -158,11 +160,12 @@ class KronosPatternEncoder:
 class _UpstreamKronosBackend:
     """Adapter around upstream `KronosTokenizer.encode(..., half=True)` + `Kronos.decode_s1(...)`."""
 
-    def __init__(self, tokenizer: Any, backbone: Any, device: str, batch_size: int = 64):
+    def __init__(self, tokenizer: Any, backbone: Any, device: str, batch_size: int = 64, proj_head: Any | None = None):
         self.tokenizer = tokenizer
         self.backbone = backbone
         self.device = device
         self.batch_size = batch_size
+        self.proj_head = proj_head
 
     def encode_hidden(self, norm_windows_6ch: np.ndarray) -> np.ndarray:
         import torch
@@ -177,3 +180,18 @@ class _UpstreamKronosBackend:
                 _s1_logits, context = self.backbone.decode_s1(s1_ids, s2_ids, stamp=None)
                 chunks.append(context.detach().cpu().numpy())
         return np.concatenate(chunks, axis=0)
+
+    def encode_projected(self, norm_windows_6ch: np.ndarray, scale: str) -> np.ndarray:
+        import torch
+
+        chunks: list[np.ndarray] = []
+        n = norm_windows_6ch.shape[0]
+        with torch.no_grad():
+            for start in range(0, n, self.batch_size):
+                batch = torch.from_numpy(norm_windows_6ch[start : start + self.batch_size]).to(self.device)
+                tokens = self.tokenizer.encode(batch, half=True)
+                s1_ids, s2_ids = tokens[0], tokens[1]
+                _s1_logits, context = self.backbone.decode_s1(s1_ids, s2_ids, stamp=None)
+                emb = self.proj_head(context, scale=scale)
+                chunks.append(emb.detach().cpu().numpy())
+        return np.concatenate(chunks, axis=0).astype(np.float32)
