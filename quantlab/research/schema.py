@@ -130,6 +130,7 @@ class ScanResult:
     encoder_id: str
     encoder_version: str
     detections: list[PatternMatch]
+    statistics: OutcomeStats | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

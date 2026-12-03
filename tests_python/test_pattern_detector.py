@@ -257,10 +257,10 @@ def test_fastapi_pattern_endpoints_end_to_end(tmp_path):
     assert reg.status_code == 200, reg.text
     assert reg.json()["prototype"]["name"] == "bullish_flag"
 
-    # 2. List prototypes
+    # 2. List prototypes (12 built-in presets + user-registered override)
     listed = client.get("/patterns/prototypes")
     assert listed.status_code == 200
-    assert len(listed.json()["prototypes"]) == 1
+    assert len(listed.json()["prototypes"]) >= 12
 
     # 3. Query using the second embedded flag (bars 130..161) -> should find the first flag in history (no future leak)
     q = client.post(
@@ -320,3 +320,25 @@ def test_phase_a_evaluate_encoder_on_synthetic_snapshot(tmp_path):
     assert report["scales"]["short"]["vector_count"] == 240 - 16 + 1
     assert report["scales"]["mid"]["vector_count"] == 240 - 32 + 1
     assert (tmp_path / "pattern_research" / "eval_reports" / f"phase_a_{report['encoder_id']}.json").is_file()
+
+
+def test_builtin_presets_scan_without_manual_registration(tmp_path):
+    store = Store(tmp_path)
+    bars = _make_dataset(240)
+    store.publish(KEY, bars, EVIDENCE)
+
+    client = TestClient(create_app(tmp_path))
+    listed = client.get("/patterns/prototypes")
+    assert listed.status_code == 200
+    names = {p["name"] for p in listed.json()["prototypes"]}
+    assert {"bullish_flag", "head_and_shoulders", "inverse_head_and_shoulders", "hammer", "hanging_man"}.issubset(names)
+
+    scan = client.get(
+        "/patterns/scan",
+        params={"symbol": "BTCUSDT", "timeframe": "5m", "patterns": "bullish_flag", "min_sim": 0.65, "limit": 10},
+    )
+    assert scan.status_code == 200, scan.text
+    payload = scan.json()
+    assert len(payload["detections"]) >= 1
+    assert payload["detections"][0]["pattern_name"] == "bullish_flag"
+    assert payload["statistics"] is not None

@@ -234,11 +234,12 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
   (0.7663 intra vs -0.5045 cross). Against the first-25 mined-sample cap, full-year
   Precision@20 registered 0.028/0.006/0.1525 (undercounted by other real occurrences
   outside the 25-sample cap; uncapped evaluation + Kronos-small swap pending).
-- Re-verified after final edits:
-  - `.venv/Scripts/python.exe -m pytest -q --basetemp .test-tmp/pattern-20261203-r3`:
-    25 passed (1 existing Starlette deprecation warning).
-  - `node node_modules/typescript/bin/tsc --noEmit`: passed.
-  - `node node_modules/vitest/vitest.mjs run`: 47 passed / 3 skipped (665 passed,
-    3 opt-in real-data tests skipped).
-  - `node node_modules/vite/bin/vite.js build`: passed (235ms).
-  - `node node_modules/typescript/bin/tsc -p packages/mcp/tsconfig.json`: passed.
+- Added built-in 12-pattern presets (`quantlab/research/presets.py`: Bullish/Bearish
+  Flag, H&S, Inverse H&S, Double Bottom/Top, Hammer, Hanging Man, Inverted Hammer,
+  Shooting Star, Bullish/Bearish Engulfing) wired into `PatternService.scan()` and
+  `list_prototypes()` so named pattern scanning works out of the box without manual
+  registration; simplified `src/ui/patternPanel.ts` to focus on named pattern
+  selection, loaded vs full-snapshot range, and `패턴 찾기`.
+- Re-verified after final edits: `.venv/Scripts/python.exe -m pytest -q` (26 passed),
+  `tsc --noEmit`, `vitest run` (665 passed, 3 opt-in skipped), `vite build` (356ms),
+  and `tsc -p packages/mcp/tsconfig.json` all passed.

@@ -11,6 +11,7 @@ from .encoder import NormalizedOhlcvEncoder, PatternEncoder
 from .geometry import GeometryExtractor
 from .index import MultiScalePatternIndex, suppress_overlapping
 from .outcomes import DEFAULT_HORIZONS, OutcomeAggregator
+from .presets import BUILTIN_PATTERN_META, build_builtin_prototype_vectors
 from .prototypes import PrototypeLibrary
 from .schema import (
     PatternMatch,
@@ -41,6 +42,32 @@ class PatternService:
         self.prototypes = PrototypeLibrary(store.root)
         self.geometry = GeometryExtractor()
         self.outcomes = OutcomeAggregator(fee_fraction_per_side=fee_fraction_per_side)
+        self._builtin_cache: dict[str, dict[str, np.ndarray]] = {}
+
+    def _builtin_vectors(self) -> dict[str, np.ndarray]:
+        cid = self.encoder.encoder_id
+        if cid not in self._builtin_cache:
+            self._builtin_cache[cid] = build_builtin_prototype_vectors(self.encoder)
+        return self._builtin_cache[cid]
+
+    def _effective_prototypes(self) -> tuple[list[PrototypeEntry], dict[str, np.ndarray]]:
+        entries_by_name: dict[str, PrototypeEntry] = {
+            m["name"]: PrototypeEntry(
+                name=m["name"],
+                scale=m["scale"],
+                category=m["category"],
+                description=m["label"],
+                samples=[],
+            )
+            for m in BUILTIN_PATTERN_META
+        }
+        vecs: dict[str, np.ndarray] = dict(self._builtin_vectors())
+        for user_entry in self.prototypes.list_entries():
+            entries_by_name[user_entry.name] = user_entry
+        user_vecs = self.prototypes.load_vectors(self.encoder.encoder_id)
+        vecs.update(user_vecs)
+        ordered = [entries_by_name[k] for k in sorted(entries_by_name)]
+        return ordered, vecs
 
     def _load_strict_series(
         self, symbol: str, timeframe: str, start: int | None = None, end: int | None = None, revision: str | None = None
@@ -103,7 +130,8 @@ class PatternService:
         return key, step, bars, manifest, vindex, meta_rows, idx_manifest
 
     def list_prototypes(self) -> list[PrototypeEntry]:
-        return self.prototypes.list_entries()
+        entries, _ = self._effective_prototypes()
+        return entries
 
     def register_prototype(
         self,
@@ -274,15 +302,14 @@ class PatternService:
         horizons: Sequence[int] = DEFAULT_HORIZONS,
         revision: str | None = None,
     ) -> ScanResult:
-        """Scan a validated range for registered multi-prototype patterns."""
+        """Scan a validated range for built-in and registered multi-prototype patterns."""
         key, step, bars, manifest = self._load_strict_series(symbol, timeframe, start=start, end=end, revision=revision)
         all_ohlcv = candles_to_ohlcv(bars)
         all_times = [c.time for c in bars]
-        entries = self.prototypes.list_entries()
+        entries, proto_vecs = self._effective_prototypes()
         if patterns:
             wanted = set(patterns)
             entries = [e for e in entries if e.name in wanted]
-        proto_vecs = self.prototypes.load_vectors(self.encoder.encoder_id)
 
         detections: list[PatternMatch] = []
         # Group entries by scale so windows are encoded once per scale
@@ -352,6 +379,8 @@ class PatternService:
                     )
 
         detections.sort(key=lambda d: d.similarity, reverse=True)
+        top_detections = detections[:limit]
+        stats = self.outcomes.aggregate([d.outcomes for d in top_detections], horizons=horizons)
         return ScanResult(
             symbol=symbol,
             timeframe=timeframe,
@@ -359,5 +388,6 @@ class PatternService:
             snapshot_revision=manifest["revision"],
             encoder_id=self.encoder.encoder_id,
             encoder_version=self.encoder.encoder_version,
-            detections=detections[:limit],
+            detections=top_detections,
+            statistics=stats,
         )
