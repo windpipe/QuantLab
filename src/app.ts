@@ -34,6 +34,8 @@ import { createComparePanel, type ComparePanel } from './compare/panel';
 import { MAX_COMPARE, type CompareSymbol } from './compare/series';
 import { createQuantLabResults, fetchQuantLabReport, type QuantLabReport } from './ui/quantlabResults';
 import { baselineFillOverlays, QUANTLAB_FILL_GROUP } from './chart/quantlabFills';
+import { createPatternPanel } from './ui/patternPanel';
+import { patternOverlays, QUANTLAB_PATTERN_GROUP, type DetectedPattern } from './chart/quantlabPatterns';
 import { QuantLabSource } from './data/quantlab-source';
 
 const DRAWINGS_GROUP = 'drawings';
@@ -118,9 +120,22 @@ export class App {
   private quantlabReport: QuantLabReport | null = null;
   private quantlabRequest: Promise<QuantLabReport> | null = null;
   private quantlabReplay = false;
+  private patternDetections: DetectedPattern[] = [];
   private readonly quantlabResults = createQuantLabResults(() => this.chart?.resize(), (report) => {
     this.quantlabReport = report;
     void this.refreshQuantLabFills();
+  });
+  private readonly patternPanel = createPatternPanel({
+    symbol: 'BTCUSDT',
+    timeframe: '5m',
+    source: 'binance',
+    bars: () => this.chart?.getDataList() ?? [],
+    onDetections: (detections) => {
+      this.patternDetections = detections;
+      this.refreshPatternOverlays();
+    },
+    onFocusTime: (timestamp) => this.chart?.scrollToTimestamp(timestamp, 200),
+    onResize: () => this.chart?.resize(),
   });
 
   constructor(
@@ -294,7 +309,7 @@ export class App {
 
     this.renderDrawbar();
     const workspace = h('main', { class: 'workspace' }, this.el.drawbar, h('div', { class: 'chart-wrap' }, this.el.chart, this.el.loading, this.keyCover.el));
-    this.root.replaceChildren(topbar, workspace, this.quantlabResults.root, this.el.toasts);
+    this.root.replaceChildren(topbar, workspace, this.patternPanel.root, this.quantlabResults.root, this.el.toasts);
   }
 
   private renderDrawbar(): void {
@@ -337,8 +352,13 @@ export class App {
 
   private updateHeader(): void {
     this.quantlabResults.root.hidden = this.quantlabReplay;
+    this.patternPanel.root.hidden = this.quantlabReplay;
+    this.patternPanel.setContext(this.layout.source, this.layout.symbol, this.layout.timeframe);
     if (this.layout.source !== 'quantlab' || this.layout.symbol !== 'BTCUSDT' || this.layout.timeframe !== '5m') {
       this.chart.removeOverlay({ groupId: QUANTLAB_FILL_GROUP });
+    }
+    if (this.layout.source !== 'quantlab') {
+      this.chart.removeOverlay({ groupId: QUANTLAB_PATTERN_GROUP });
     }
     const source = getSource(this.layout.source);
     this.el.symbolBtn.replaceChildren(
@@ -365,8 +385,21 @@ export class App {
   onReplayChange(active: boolean): void {
     this.quantlabReplay = active;
     this.quantlabResults.root.hidden = active;
+    this.patternPanel.root.hidden = active;
     this.chart.removeOverlay({ groupId: QUANTLAB_FILL_GROUP });
-    if (!active) void this.refreshQuantLabFills();
+    this.chart.removeOverlay({ groupId: QUANTLAB_PATTERN_GROUP });
+    if (!active) {
+      void this.refreshQuantLabFills();
+      this.refreshPatternOverlays();
+    }
+  }
+
+  private refreshPatternOverlays(): void {
+    if (!this.chart) return;
+    this.chart.removeOverlay({ groupId: QUANTLAB_PATTERN_GROUP });
+    if (this.quantlabReplay || this.layout.source !== 'quantlab' || !this.patternDetections.length) return;
+    const overlays = patternOverlays(this.patternDetections, this.chart.getDataList(), { replayActive: this.quantlabReplay });
+    if (overlays.length) this.chart.createOverlay(overlays);
   }
 
   private async refreshQuantLabFills(): Promise<void> {

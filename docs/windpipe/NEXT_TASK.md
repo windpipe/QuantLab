@@ -23,13 +23,14 @@ Updated 2026-11-27 KST after the repository audit. P0 steps below are historical
    calendar automation, real Data Manager coverage UI, richer research engine.
 5. Pattern classifier research (branch `feature/pattern-research`, stacked on
    `codex/bootstrap-market-engine` until PR #1 merges to `develop`): Phase A core
-   engine (`quantlab/research/`, FastAPI `/patterns/*`, `quantlabPattern` overlay,
-   24 Pytest + 665 Vitest passing) is implemented. Next:
-   - Run Phase A evaluation benchmark on the verified BTC 5m annual snapshot
-     comparing `NormalizedOhlcvEncoder` vs `KronosPatternEncoder` (`Kronos-small`)
-     against Go/No-Go (`Precision@20 >= 60%` and lift over baseline).
+   engine (`quantlab/research/`, `eval.py`, FastAPI `/patterns/*`, `quantlabPattern`
+   overlay, `src/ui/patternPanel.ts`, 25 Pytest + 665 Vitest passing) and initial
+   105,180-bar BTC 5m CPU baseline benchmark are complete. Next:
+   - Run uncapped full-year reference-set `Precision@20` evaluation and swap in
+     `KronosPatternEncoder` (`Kronos-small`) to verify Go/No-Go (`Precision@20 >= 60%`
+     and lift over `cpu-ohlcv-l32`).
    - Add Phase B Contrastive LoRA training (`train_lora.py`) if Go criteria pass,
-     and wire `src/ui/patternPanel.ts` into the UI.
+     and visually verify `AI 패턴 연구` panel + `quantlabPattern` overlays in browser.
    - See `docs/windpipe/PATTERN_DETECTOR_DESIGN.md` and `PATTERN_CLASSIFIER_STRATEGY.md`.
 
 Use a writable `--data-root` for local API checks. The managed audit session could

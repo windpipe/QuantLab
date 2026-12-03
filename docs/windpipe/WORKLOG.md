@@ -223,10 +223,22 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
     next-open outcomes, FastAPI end-to-end, Kronos lazy error) and
     `tests/quantlab-patterns.test.ts` (3 tests).
 - Verification results:
-  - `.venv/Scripts/python.exe -m pytest -q --basetemp .test-tmp/pattern-20261203-r2`:
-    24 passed (1 existing Starlette deprecation warning).
+- Added `quantlab/research/eval.py` (`cli.py eval`), `src/ui/patternPanel.ts` /
+  `src/ui/patternPanel.css`, and `src/app.ts` integration (`AI 패턴 연구` collapsible
+  panel, `/patterns/query` & `/patterns/scan` actions, `quantlabPattern` overlays,
+  chart timestamp jump on match click, Replay isolation).
+- Ran real-data Phase A CPU baseline benchmark on BTC 5m annual snapshot
+  (`67876e9deab04608b96f2f9793cb2df2`, 105,180 bars, `.test-tmp/status-market-20261127`):
+  `short` (105,165 x 160d, 64.188 MB, 16.95s build), `mid` (105,149 x 160d, 64.178 MB,
+  5.24s build), avg query latency 3.059 ms, Hammer vs Hanging Man cosine margin +1.2709
+  (0.7663 intra vs -0.5045 cross). Against the first-25 mined-sample cap, full-year
+  Precision@20 registered 0.028/0.006/0.1525 (undercounted by other real occurrences
+  outside the 25-sample cap; uncapped evaluation + Kronos-small swap pending).
+- Re-verified after final edits:
+  - `.venv/Scripts/python.exe -m pytest -q --basetemp .test-tmp/pattern-20261203-r3`:
+    25 passed (1 existing Starlette deprecation warning).
   - `node node_modules/typescript/bin/tsc --noEmit`: passed.
   - `node node_modules/vitest/vitest.mjs run`: 47 passed / 3 skipped (665 passed,
     3 opt-in real-data tests skipped).
-  - `node node_modules/vite/bin/vite.js build`: passed (1.44s).
+  - `node node_modules/vite/bin/vite.js build`: passed (235ms).
   - `node node_modules/typescript/bin/tsc -p packages/mcp/tsconfig.json`: passed.

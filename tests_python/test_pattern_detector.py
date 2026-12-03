@@ -307,3 +307,16 @@ def test_kronos_encoder_raises_clear_error_when_optional_deps_missing():
     sample = np.ones((1, 16, 5), dtype=np.float32) * 100.0
     with pytest.raises(KronosUnavailableError):
         enc.encode_batch(sample, scale="short")
+
+
+def test_phase_a_evaluate_encoder_on_synthetic_snapshot(tmp_path):
+    from quantlab.research.eval import evaluate_encoder
+
+    store = Store(tmp_path)
+    bars = _make_dataset(240)
+    store.publish(KEY, bars, EVIDENCE)
+    report = evaluate_encoder(store, "BTCUSDT", "5m", top_k=5, save_report=True)
+    assert report["bars"] == 240
+    assert report["scales"]["short"]["vector_count"] == 240 - 16 + 1
+    assert report["scales"]["mid"]["vector_count"] == 240 - 32 + 1
+    assert (tmp_path / "pattern_research" / "eval_reports" / f"phase_a_{report['encoder_id']}.json").is_file()

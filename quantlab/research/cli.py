@@ -37,8 +37,20 @@ def main():
     scn.add_argument("--min-sim", type=float, default=0.80)
     scn.add_argument("--limit", type=int, default=50)
 
+    ev = sub.add_parser("eval", help="Run Phase A benchmark evaluation on a validated snapshot")
+    ev.add_argument("--symbol", default="BTCUSDT")
+    ev.add_argument("--timeframe", default="5m")
+    ev.add_argument("--top-k", type=int, default=20)
+
     args = parser.parse_args()
-    svc = PatternService(Store(args.data_root))
+    store = Store(args.data_root)
+    if args.command == "eval":
+        from .eval import evaluate_encoder
+        result = evaluate_encoder(store, args.symbol, args.timeframe, top_k=args.top_k)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
+
+    svc = PatternService(store)
 
     if args.command == "index":
         result = svc.build_index(

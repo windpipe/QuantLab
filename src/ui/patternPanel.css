@@ -1,0 +1,14 @@
+.ql-pattern { flex-shrink: 0; border-top: 1px solid var(--border); background: var(--panel); }
+.ql-pattern[hidden], .ql-pattern-body[hidden] { display: none; }
+.ql-pattern-toggle { display: flex; justify-content: space-between; width: 100%; padding: 9px 16px; border: 0; background: var(--panel-2); color: var(--text); font-weight: 600; text-align: left; }
+.ql-pattern-toggle:hover { background: var(--hover); }
+.ql-pattern-body { max-height: min(44vh, 480px); overflow: auto; padding: 14px 20px; }
+.ql-pattern-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ql-pattern-controls label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.ql-pattern-status { margin: 6px 0 12px; color: var(--muted); font-size: 11px; }
+.ql-pattern-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.ql-pattern-table { width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+.ql-pattern-table th, .ql-pattern-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: right; font-variant-numeric: tabular-nums; }
+.ql-pattern-table th:first-child, .ql-pattern-table td:first-child { text-align: left; }
+.ql-pattern-row { cursor: pointer; }
+.ql-pattern-row:hover { background: var(--hover); }
