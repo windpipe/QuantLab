@@ -41,12 +41,24 @@ def main():
     ev.add_argument("--symbol", default="BTCUSDT")
     ev.add_argument("--timeframe", default="5m")
     ev.add_argument("--top-k", type=int, default=20)
+    ev.add_argument("--encoder", choices=("cpu", "kronos"), default="cpu")
+    ev.add_argument("--kronos-repo", default=os.environ.get("KRONOS_REPO_PATH"))
+    ev.add_argument("--device", default="auto")
+    ev.add_argument("--batch-size", type=int, default=64)
 
     args = parser.parse_args()
     store = Store(args.data_root)
     if args.command == "eval":
         from .eval import evaluate_encoder
-        result = evaluate_encoder(store, args.symbol, args.timeframe, top_k=args.top_k)
+        enc = None
+        if args.encoder == "kronos":
+            from .kronos_encoder import KronosPatternEncoder
+            dev = args.device
+            if dev == "auto":
+                import torch
+                dev = "cuda:0" if torch.cuda.is_available() else "cpu"
+            enc = KronosPatternEncoder(kronos_repo=args.kronos_repo, device=dev, batch_size=args.batch_size)
+        result = evaluate_encoder(store, args.symbol, args.timeframe, encoder=enc, top_k=args.top_k)
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return
 

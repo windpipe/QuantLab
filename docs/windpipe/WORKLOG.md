@@ -240,6 +240,19 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
   `list_prototypes()` so named pattern scanning works out of the box without manual
   registration; simplified `src/ui/patternPanel.ts` to focus on named pattern
   selection, loaded vs full-snapshot range, and `패턴 찾기`.
-- Re-verified after final edits: `.venv/Scripts/python.exe -m pytest -q` (26 passed),
-  `tsc --noEmit`, `vitest run` (665 passed, 3 opt-in skipped), `vite build` (356ms),
-  and `tsc -p packages/mcp/tsconfig.json` all passed.
+- Aligned `quantlab/research/kronos_encoder.py` to upstream `shiyu-coder/Kronos`
+  (`d_in=6` [O,H,L,C,V,Amount], per-window z-score clipped to [-5, 5],
+  `tokenizer.encode(x, half=True)` + `backbone.decode_s1(s1, s2)`), added
+  `--encoder kronos --device auto` to `cli.py eval`, and uncapped reference mining
+  in `eval.py`.
+- Installed `faiss-cpu 1.16.0`, `einops 0.8.2`, `huggingface_hub 2.5.0`,
+  `safetensors 0.8.0`, and `torch 2.14.1+cu126` (RTX 3090 CUDA verified) in local `.venv`
+  (not committed to `requirements.lock.txt`).
+- Head-to-head real BTC 5m annual benchmark (105,180 bars, `67876e9deab04608b96f2f9793cb2df2`,
+  `faiss-flat-ip`, 91 hammers / 91 hanging men / 20 bullish flags):
+  - `cpu-ohlcv-l32`: Hammer/Hanging margin +1.3022, Precision@20 = 0.105 / 0.0783 / 0.1525,
+    avg query 3.616 ms.
+  - `kronos-kronos-small-zeroshot` (RTX 3090): Hammer/Hanging margin +0.7541,
+    Precision@20 = 0.09 / 0.0567 / 0.09, avg query 25.995 ms, full-year encode 17.3s/22.7s.
+  - Conclusion: Zero-shot Kronos-small does not beat CPU baseline on pure shape retrieval;
+    Contrastive LoRA fine-tuning (Phase B) is needed to align Kronos hidden states for pattern matching.

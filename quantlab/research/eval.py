@@ -32,7 +32,7 @@ class LabeledSample:
 def mine_rule_candidates(
     ohlcv: np.ndarray,
     times: Sequence[int],
-    max_per_class: int = 25,
+    max_per_class: int | None = None,
 ) -> dict[str, list[LabeledSample]]:
     """Mine unambiguous rule-based reference samples from real OHLCV for Phase A probing.
 
@@ -59,13 +59,12 @@ def mine_rule_candidates(
         if lower_wick < 2.2 * max(body, rng * 0.05) or upper_wick > 0.25 * rng:
             continue
         prior_ret = (ohlcv[i - 1, 3] - ohlcv[i - 15, 3]) / max(ohlcv[i - 15, 3], 1e-8)
-        if prior_ret <= -0.012 and len(out["hammer"]) < max_per_class:
-            # Enforce minimum spacing of 16 bars between benchmark samples
+        if prior_ret <= -0.012 and (max_per_class is None or len(out["hammer"]) < max_per_class):
             if not out["hammer"] or i - out["hammer"][-1].bar_end_idx >= 16:
                 out["hammer"].append(
                     LabeledSample("hammer", "short", int(times[i - 15]), int(times[i]), i)
                 )
-        elif prior_ret >= 0.012 and len(out["hanging_man"]) < max_per_class:
+        elif prior_ret >= 0.012 and (max_per_class is None or len(out["hanging_man"]) < max_per_class):
             if not out["hanging_man"] or i - out["hanging_man"][-1].bar_end_idx >= 16:
                 out["hanging_man"].append(
                     LabeledSample("hanging_man", "short", int(times[i - 15]), int(times[i]), i)
@@ -73,7 +72,7 @@ def mine_rule_candidates(
 
     # 2. Mid-scale Bullish Flag (32-bar window: 12-bar strong rally + 20-bar mild consolidation)
     for i in range(32, n - 1):
-        if len(out["bullish_flag"]) >= max_per_class:
+        if max_per_class is not None and len(out["bullish_flag"]) >= max_per_class:
             break
         if out["bullish_flag"] and i - out["bullish_flag"][-1].bar_end_idx < 32:
             continue
@@ -113,7 +112,7 @@ def evaluate_encoder(
     ohlcv = candles_to_ohlcv(strict_bars)
     times = [c.time for c in strict_bars]
 
-    samples_by_class = mine_rule_candidates(ohlcv, times, max_per_class=25)
+    samples_by_class = mine_rule_candidates(ohlcv, times, max_per_class=None)
     ms_index = MultiScalePatternIndex(store.root)
 
     # Index short (w=16) and mid (w=32) scales
@@ -164,10 +163,12 @@ def evaluate_encoder(
         w = 16 if scale == "short" else 32
         vindex, meta_rows = loaded_indices[scale]
 
-        # Build time set of same-class windows (allowing +-3 bar tolerance for fuzzy alignment)
+        # Build time set of all same-class windows across the full series; evaluate up to 30 evenly spaced queries
         same_times = [s.end_time for s in cls_samples]
+        query_indices = np.linspace(0, len(cls_samples) - 1, min(30, len(cls_samples)), dtype=int)
+        query_samples = [cls_samples[int(qi)] for qi in query_indices]
         precisions: list[float] = []
-        for s in cls_samples:
+        for s in query_samples:
             q_win = ohlcv[s.bar_end_idx - w + 1 : s.bar_end_idx + 1].astype(np.float32)
             qt0 = time.perf_counter()
             q_vec = enc.encode_batch(q_win[None, :, :], scale=scale)[0]
