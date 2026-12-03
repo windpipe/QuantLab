@@ -132,3 +132,101 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
 - Next: publish feature branch and open review PR; record actual remote verification and PR URL afterward. Broader coverage/calendar/repair/query-scaling and visual verification remain follow-ups, KRX/Pine expansion deferred.
 
 2026-11-27 publication verified: origin/codex/bootstrap-market-engine contains c91bf53, 3b338e9 and 9de9430. Review PR #1 (draft): https://github.com/windpipe/QuantLab/pull/1. Not merged. Remote main remains 02eb2bc and develop 136ef96. Final documentation follow-up is pushed on the same branch.
+
+## 2026-11-27 KST — Repository and real-data status audit
+
+- Audited an initially clean `codex/bootstrap-market-engine` worktree at `1a6293f`.
+  GitHub confirmed the open, mergeable draft targeting `develop` at `136ef96`.
+  The `test` and `market-engine` jobs passed. [Draft PR #1](https://github.com/windpipe/QuantLab/pull/1) · [CI run 4](https://github.com/windpipe/QuantLab/actions/runs/45967463489)
+- The passing local commands were `.venv/Scripts/python -m pytest -q --basetemp .test-tmp/status-audit-20261127`
+  (16 tests), `node node_modules/vitest/vitest.mjs run` (665 tests in 49 files,
+  0 skipped), `node node_modules/typescript/bin/tsc --noEmit`,
+  `node node_modules/vite/bin/vite.js build` and
+  `node node_modules/typescript/bin/tsc -p packages/mcp/tsconfig.json`.
+  The Starlette test-client and Vite native-config warnings remain.
+- To reproduce the real-data checks, serve with `.venv/Scripts/python -m quantlab.cli --data-root .test-tmp/status-market-20261127 serve`.
+  Set `QUANTLAB_BASELINE_DIR` and `QUANTLAB_ANNUAL_DIR` to the corresponding
+  `backtest_results` subdirectories under that audit root before running Vitest.
+  The ignored copy contains the DuckDB catalog, the two pinned Parquet revisions
+  and the baseline and annual result directories. `GET /symbols` against the
+  original `E:/QuantLabData` root returned HTTP 500 because this session lacked
+  write access to create `catalog/writer.lock`. The original data and reports
+  were left untouched, including the annual reports that Vitest rewrites in its
+  configured result directory.
+- API checks on the audit copy succeeded for `/health`, `/symbols`, annual
+  `/coverage`, `/backtests/baseline-001` and both strategies at `/backtests/btc-12m`.
+  All 105,120 annual execution slots were `VALID`. The annual SMA test matched
+  the independent Decimal reference, and recomputed annual returns matched the
+  recorded SMA −90.854111% and experimental Double B −70.142764%. Baseline #001
+  returned −21.856630%. No fresh exchange requests were made.
+- The Vite preview returned HTTP 200. The browser automation host was unavailable
+  when opening `http://127.0.0.1:4173/`, leaving fresh-entry and Replay visual
+  checks pending before review. This audit changed handoff documentation only.
+
+## 2026-11-27 KST — Windows launcher
+
+- Added the local `Start-QuantLab.bat` on `codex/bootstrap-market-engine` at
+  `1a6293f` ([draft PR #1](https://github.com/windpipe/QuantLab/pull/1)). It starts
+  the loopback API on 8765 and Vite on 5173, waits for HTTP readiness, opens the
+  default browser and stops both services when Enter is pressed in its console.
+  It uses the installed dependencies and honors `QUANTLAB_DATA_ROOT`.
+- Ran `cmd.exe /d /c .\Start-QuantLab.bat` with `QUANTLAB_DATA_ROOT` set to
+  `.test-tmp/status-market-20261127` and `QUANTLAB_NO_BROWSER=1`. Confirmed the
+  QuantLab page, BTCUSDT symbol, 105,120-point saved SMA report, busy-port error
+  on a second launch, exit code 0 on Enter and closure of both loopback ports.
+  Default-browser opening and visual QA were outside the headless check. No
+  engine or frontend source changed during this launcher work.
+
+## 2026-12-03 KST — Project inspection & pattern detection briefing
+
+- Inspected current branch `codex/bootstrap-market-engine` (`1a6293f`, draft PR #1
+  open toward `develop`) and verified implemented Python/TypeScript/MCP modules vs
+  design-only `quantlab/research/` items (`PATTERN.md`, `ROADMAP.md` P10).
+- Added briefing document `docs/windpipe/PATTERN_DETECTION_BRIEFING.md` covering
+  current project status, non-AI Bullish Flag detection methods (rule-based script,
+  pivot/regression channel, DTW/Matrix Profile), AI approaches (LightGBM meta-labeling,
+  1D-CNN/Transformer embeddings + FAISS, Vision/YOLO, VLM + existing MCP `screenshot`/`draw`),
+  Kronos foundation model adaptation/tuning strategies, a full comparison matrix
+  (reliability, elasticity, cost, pros/cons), and a phased CPU-first roadmap.
+- Added `docs/windpipe/PATTERN_CLASSIFIER_STRATEGY.md` and provisional `ADR-017`
+  in `docs/windpipe/DECISIONS.md` capturing the agreed pattern classifier strategy:
+  pure-OHLCV context-window inputs (indicators excluded in core), fuzzy cosine-similarity
+  matching via multi-prototypes on Kronos Contrastive Embedding + multi-scale FAISS
+  (short candle vs mid/long chart patterns), zero-retraining new-pattern registration,
+  one-time/domain-expansion LoRA policy, strict anti-leakage rules, unified chart
+  drawing output contract (`geometry`: `box`/`polyline`/`guides` -> single
+  `quantlabPattern` KLineChart overlay across wave/channel/candle/arbitrary
+  patterns), pluggable `PatternEncoder` CPU-baseline-first Phase A with Precision@20
+  Go/No-Go gate, short-candle recency pooling, time-resampling duration normalization,
+  and `feature/pattern-research` branch separation.
+- Added detailed engineering design spec `docs/windpipe/PATTERN_DETECTOR_DESIGN.md`
+  covering `quantlab/research/` module layout, external `pattern_research/` storage,
+  optional `pyproject.toml` dependency groups (`pattern`, `kronos`), lookahead-free
+  window normalization, `PatternEncoder` (`NormalizedOhlcvEncoder` CPU baseline +
+  `KronosPatternEncoder`), multi-scale FAISS + NMS + multi-prototype matching,
+  `OutcomeAggregator`, PIP/ZigZag `GeometryExtractor`, Phase B Contrastive LoRA
+  training rules, loopback FastAPI routes, `quantlabPattern` overlay, and test plan.
+- Implemented Phase A pattern detector on branch `feature/pattern-research`
+  (branched from `codex/bootstrap-market-engine` `1a6293f`; `main` and `develop`
+  untouched):
+  - Added `quantlab/research/` (`__init__.py`, `schema.py`, `windowing.py`,
+    `encoder.py`, `kronos_encoder.py`, `index.py`, `prototypes.py`, `geometry.py`,
+    `outcomes.py`, `service.py`, `cli.py`).
+  - Added optional `pattern` and `kronos` dependency groups in `pyproject.toml`
+    and loopback pattern endpoints (`GET/POST /patterns/prototypes`,
+    `POST /patterns/query`, `GET /patterns/scan`) in `quantlab/api.py`.
+  - Registered `quantlabPattern` single custom overlay in `src/chart/overlays.ts`
+    and added `src/chart/quantlabPatterns.ts`.
+  - Added `tests_python/test_pattern_detector.py` (8 tests: lookahead invariance,
+    Hammer vs Hanging Man separation, wave/channel/candle PIP geometry, FAISS/NumPy
+    index round-trip & checksum, NMS & future exclusion, `Store.strict` gap rejection,
+    next-open outcomes, FastAPI end-to-end, Kronos lazy error) and
+    `tests/quantlab-patterns.test.ts` (3 tests).
+- Verification results:
+  - `.venv/Scripts/python.exe -m pytest -q --basetemp .test-tmp/pattern-20261203-r2`:
+    24 passed (1 existing Starlette deprecation warning).
+  - `node node_modules/typescript/bin/tsc --noEmit`: passed.
+  - `node node_modules/vitest/vitest.mjs run`: 47 passed / 3 skipped (665 passed,
+    3 opt-in real-data tests skipped).
+  - `node node_modules/vite/bin/vite.js build`: passed (1.44s).
+  - `node node_modules/typescript/bin/tsc -p packages/mcp/tsconfig.json`: passed.

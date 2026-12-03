@@ -1,6 +1,6 @@
 # Active task — BTC annual research run, then review and hardening
 
-Updated 2026-11-27 publication checkpoint. P0 steps below are historical and completed.
+Updated 2026-11-27 KST after the repository audit. P0 steps below are historical and completed.
 
 1. Annual run completed for the user-selected trailing year 2025-11-24 through
    2026-11-23 KST, BTC spot 5m. Saved reports and source snapshot live outside Git
@@ -13,12 +13,31 @@ Updated 2026-11-27 publication checkpoint. P0 steps below are historical and com
 2. Keep Double B bands separate from discretionary decision-making. Clearly label
    any automated entry/exit model as a QuantLab experiment. Provide a no-code
    selector and plain-language settings; broad Pine expansion is deferred.
-3. Complete full JS/Python/build/browser checks after active changes, update measured
-   results, commit staged increments and open review PR to develop; do not merge
-   without review. Main remains upstream-only.
+3. Review the existing draft for `develop` after browser verification. At
+   `1a6293f`, local Vitest passed
+   all 665 tests including real-data checks, Pytest passed all 16 tests, builds
+   passed and both GitHub CI jobs passed. Repeat checks after code changes and
+   merge after review. [Draft PR #1](https://github.com/windpipe/QuantLab/pull/1)
 4. Next production tasks: catalog range-query scaling/partition compaction,
    explicit correction/repair workflow, retry/rate-limit hardening, provider and
    calendar automation, real Data Manager coverage UI, richer research engine.
+5. Pattern classifier research (branch `feature/pattern-research`, stacked on
+   `codex/bootstrap-market-engine` until PR #1 merges to `develop`): Phase A core
+   engine (`quantlab/research/`, FastAPI `/patterns/*`, `quantlabPattern` overlay,
+   24 Pytest + 665 Vitest passing) is implemented. Next:
+   - Run Phase A evaluation benchmark on the verified BTC 5m annual snapshot
+     comparing `NormalizedOhlcvEncoder` vs `KronosPatternEncoder` (`Kronos-small`)
+     against Go/No-Go (`Precision@20 >= 60%` and lift over baseline).
+   - Add Phase B Contrastive LoRA training (`train_lora.py`) if Go criteria pass,
+     and wire `src/ui/patternPanel.ts` into the UI.
+   - See `docs/windpipe/PATTERN_DETECTOR_DESIGN.md` and `PATTERN_CLASSIFIER_STRATEGY.md`.
+
+Use a writable `--data-root` for local API checks. The managed audit session could
+read `E:/QuantLabData` but could not create `catalog/writer.lock` there. A test
+copy under ignored `.test-tmp/` passed the local API and real-data checks.
+For Windows browser verification, double-click `Start-QuantLab.bat` and use
+`http://127.0.0.1:5173/`. The launcher honors `QUANTLAB_DATA_ROOT` and stops both
+services when Enter is pressed in its console.
 
 User explicitly deferred KRX collection. Preserve Samsung audit evidence without
 reporting returns: yfinance had 115 unresolved expected session slots; inspected
@@ -39,6 +58,6 @@ Acceptance: reproducible baseline commands and results, verified source map, ide
 ## First local acceptance scenario
 Verify E: paths with user, perform P0 audit, and run Baseline #001 against actual Binance data as an independent reference test where feasible. Record data provenance, missing intervals, exact execution policy and measured results. Do not report the production Coverage Map as implemented.
 
-Publication: c91bf53 and 3b338e9 implement the tested engine/UI. Review the feature branch PR before merging to develop. Other-computer Double B work is not present in origin main/develop or PR search at this check; await user identification of its repository, branch or chat.
-
-2026-11-27 publication verified: origin/codex/bootstrap-market-engine contains c91bf53, 3b338e9 and 9de9430. Review PR #1 (draft): https://github.com/windpipe/QuantLab/pull/1. Not merged. Remote main remains 02eb2bc and develop 136ef96. Final documentation follow-up is pushed on the same branch.
+During publication preparation, no separate other-computer Double B work was found
+in the remote branches checked at the time. Its repository, branch or chat is
+still unidentified.

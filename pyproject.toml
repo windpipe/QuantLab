@@ -12,6 +12,8 @@ dependencies = ["duckdb==2.0.1", "pyarrow==26.0.1", "fastapi==0.165.0", "uvicorn
 [project.optional-dependencies]
 test = ["pytest==9.2.0"]
 yahoo = ["yfinance==1.8.0"]
+pattern = ["numpy>=2.0,<3", "faiss-cpu>=1.9,<2"]
+kronos = ["torch>=2.4", "transformers>=4.46", "peft>=0.13", "huggingface-hub>=0.26"]
 
 [project.scripts]
 quantlab = "quantlab.cli:main"

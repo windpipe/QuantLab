@@ -18,5 +18,6 @@
 | ADR-014 | Separate Double B indicator, discretionary method and mechanical experiments | No unsupported claim that invented entry/exit rules reproduce the author's complete system |
 | ADR-015 | KRX and broad Pine-compatibility expansion deferred by user | Preserve audit evidence; concentrate on BTC research and current UI |
 | ADR-016 | Show saved BTC research panel independently of chart provider, expanded on entry | Fresh browser layout defaults to Binance; research interval and result context must stay explicit. Replay hides full-period results; candle fill overlays still require matching symbol/timeframe/snapshot. |
+| ADR-017 | Provisional: Pattern detector/classifier core uses Kronos Contrastive Embedding + FAISS on pure OHLCV, separate from strategy execution | Supports fuzzy matching across short candle patterns (with prior context) and long chart patterns via multi-scale indices and multi-prototypes without retraining per new pattern; indicators and execution rules remain in the downstream strategy layer. Feasibility/benchmark verification pending (`PATTERN_CLASSIFIER_STRATEGY.md`). |
 
 Design decisions are provisional where source/API feasibility remains unverified. Record superseding decisions here with date, reason, impact and links. Detailed contracts in DATA.md, COVERAGE.md and BACKTEST.md.

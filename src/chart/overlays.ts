@@ -1,4 +1,5 @@
 import { registerOverlay, type OverlayFigure } from 'klinecharts';
+import type { QuantLabPatternExtendData } from './quantlabPatterns';
 
 export interface DrawingTool {
   /** Chart engine overlay name. */
@@ -77,6 +78,100 @@ export function registerCustomOverlays(): void {
         { type: 'text', ignoreEvent: true, attrs: { x: p.x, y: labelY, text: `${buy ? '▲ BUY' : '▼ SELL'} ${data.price.toFixed(2)}`, align: 'center', baseline: 'middle' },
           styles: { color: '#fff', size: 11, backgroundColor: color, borderRadius: 3, paddingLeft: 5, paddingRight: 5, paddingTop: 3, paddingBottom: 3 } },
       ];
+    },
+  });
+
+  registerOverlay<QuantLabPatternExtendData>({
+    name: 'quantlabPattern',
+    totalStep: 2,
+    needDefaultPointFigure: false,
+    needDefaultXAxisFigure: false,
+    needDefaultYAxisFigure: false,
+    createPointFigures: ({ coordinates, overlay }): OverlayFigure[] => {
+      const data = overlay.extendData;
+      if (!data || coordinates.length < 2) return [];
+      const [topLeft, bottomRight] = coordinates;
+      const left = Math.min(topLeft.x, bottomRight.x);
+      const top = Math.min(topLeft.y, bottomRight.y);
+      const width = Math.max(2, Math.abs(bottomRight.x - topLeft.x));
+      const height = Math.max(2, Math.abs(bottomRight.y - topLeft.y));
+      const accent = data.patternType === 'candle' ? '#ff9800' : data.patternType === 'channel' ? '#00b8d4' : '#7c4dff';
+      const fill = data.patternType === 'candle' ? 'rgba(255, 152, 0, 0.14)' : data.patternType === 'channel' ? 'rgba(0, 184, 212, 0.12)' : 'rgba(124, 77, 255, 0.12)';
+
+      const figures: OverlayFigure[] = [
+        {
+          type: 'rect',
+          ignoreEvent: true,
+          attrs: { x: left, y: top, width, height },
+          styles: { style: 'stroke_fill', color: fill, borderColor: accent, borderSize: 1 },
+        },
+        {
+          type: 'text',
+          ignoreEvent: true,
+          attrs: { x: left + 4, y: top - 6, text: data.badgeText, align: 'left', baseline: 'bottom' },
+          styles: {
+            color: '#ffffff',
+            size: 11,
+            backgroundColor: accent,
+            borderRadius: 3,
+            paddingLeft: 5,
+            paddingRight: 5,
+            paddingTop: 2,
+            paddingBottom: 2,
+          },
+        },
+      ];
+
+      let cursor = 2;
+      const polyCoords = coordinates.slice(cursor, cursor + data.polylineCount);
+      cursor += data.polylineCount;
+      if (polyCoords.length >= 2) {
+        figures.push({
+          type: 'line',
+          ignoreEvent: true,
+          attrs: { coordinates: polyCoords },
+          styles: { color: accent, size: 2 },
+        });
+      }
+      polyCoords.forEach((pt, i) => {
+        figures.push({
+          type: 'circle',
+          ignoreEvent: true,
+          attrs: { x: pt.x, y: pt.y, r: 3.5 },
+          styles: { style: 'fill', color: accent },
+        });
+        const label = data.landmarkLabels[i];
+        if (label) {
+          figures.push({
+            type: 'text',
+            ignoreEvent: true,
+            attrs: { x: pt.x, y: pt.y - 8, text: label, align: 'center', baseline: 'bottom' },
+            styles: { color: accent, size: 10, backgroundColor: 'transparent', paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0, borderSize: 0 },
+          });
+        }
+      });
+
+      for (const guide of data.guides) {
+        const gCoords = coordinates.slice(cursor, cursor + guide.count);
+        cursor += guide.count;
+        if (gCoords.length >= 2) {
+          figures.push({
+            type: 'line',
+            ignoreEvent: true,
+            attrs: { coordinates: gCoords },
+            styles: { style: 'dashed', color: '#ffd600', size: 1.5 },
+          });
+        } else if (gCoords.length === 1) {
+          figures.push({
+            type: 'circle',
+            ignoreEvent: true,
+            attrs: { x: gCoords[0].x, y: gCoords[0].y + 8, r: 4 },
+            styles: { style: 'fill', color: '#ffd600' },
+          });
+        }
+      }
+
+      return figures;
     },
   });
 

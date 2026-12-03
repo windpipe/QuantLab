@@ -5,16 +5,48 @@ import json
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 from .model import TIMEFRAMES, series
+from .research.schema import PrototypeSampleRef
+from .research.service import PatternService
 from .store import QualityError, Store, digest
+
+
+class PatternQueryRequest(BaseModel):
+    symbol: str
+    timeframe: str
+    start_time: int
+    end_time: int
+    scale: str = Field("mid", pattern="^(short|mid|long)$")
+    window_bars: int | None = Field(None, ge=2, le=512)
+    top_k: int = Field(20, ge=1, le=200)
+    horizons: list[int] = Field(default_factory=lambda: [12, 24, 48])
+    exclude_future: bool = True
+    revision: str | None = None
+
+
+class PrototypeSampleInput(BaseModel):
+    symbol: str
+    timeframe: str
+    start_time: int
+    end_time: int
+    revision: str | None = None
+
+
+class RegisterPrototypeRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64)
+    scale: str = Field("mid", pattern="^(short|mid|long)$")
+    category: str = Field("arbitrary", pattern="^(wave|channel|candle|arbitrary)$")
+    description: str = Field("", max_length=300)
+    samples: list[PrototypeSampleInput] = Field(..., min_length=1, max_length=100)
 
 
 def create_app(root=None):
     app = FastAPI(title="QuantLab Market Data", version="0.1.0")
     app.add_middleware(CORSMiddleware,
                        allow_origins=["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:4173", "http://localhost:4173"],
-                       allow_methods=["GET"], allow_headers=[])
+                       allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 
     def store():
         return Store(root or os.environ.get("QUANTLAB_DATA_ROOT", "E:/QuantLabData"))
@@ -107,6 +139,86 @@ def create_app(root=None):
                      summary["end_utc_ms"], snapshot["revision"])
             summary["output_kind"] = "saved-research"
             return report
+        except (ValueError, KeyError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/patterns/prototypes")
+    def list_pattern_prototypes():
+        svc = PatternService(store())
+        return {
+            "encoder_id": svc.encoder.encoder_id,
+            "encoder_version": svc.encoder.encoder_version,
+            "prototypes": [entry.to_dict() for entry in svc.list_prototypes()],
+        }
+
+    @app.post("/patterns/prototypes")
+    def register_pattern_prototype(req: RegisterPrototypeRequest):
+        try:
+            svc = PatternService(store())
+            refs = [
+                PrototypeSampleRef(
+                    symbol=s.symbol,
+                    timeframe=s.timeframe,
+                    start_time=s.start_time,
+                    end_time=s.end_time,
+                    revision=s.revision,
+                )
+                for s in req.samples
+            ]
+            entry = svc.register_prototype(
+                name=req.name,
+                scale=req.scale,
+                category=req.category,
+                samples=refs,
+                description=req.description,
+            )
+            return {"encoder_id": svc.encoder.encoder_id, "prototype": entry.to_dict()}
+        except (ValueError, KeyError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/patterns/query")
+    def query_patterns(req: PatternQueryRequest):
+        try:
+            svc = PatternService(store())
+            return svc.query(
+                symbol=req.symbol,
+                timeframe=req.timeframe,
+                start_time=req.start_time,
+                end_time=req.end_time,
+                scale=req.scale,
+                window_bars=req.window_bars,
+                top_k=req.top_k,
+                horizons=req.horizons,
+                exclude_future=req.exclude_future,
+                revision=req.revision,
+            ).to_dict()
+        except (ValueError, KeyError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/patterns/scan")
+    def scan_patterns(
+        symbol: str,
+        timeframe: str,
+        start: int | None = None,
+        end: int | None = None,
+        patterns: str | None = None,
+        min_sim: float = Query(0.80, ge=-1.0, le=1.0),
+        limit: int = Query(50, ge=1, le=200),
+        revision: str | None = None,
+    ):
+        try:
+            svc = PatternService(store())
+            wanted = [p.strip() for p in patterns.split(",") if p.strip()] if patterns else None
+            return svc.scan(
+                symbol=symbol,
+                timeframe=timeframe,
+                start=start,
+                end=end,
+                patterns=wanted,
+                min_similarity=min_sim,
+                limit=limit,
+                revision=revision,
+            ).to_dict()
         except (ValueError, KeyError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
 
