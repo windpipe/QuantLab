@@ -196,6 +196,18 @@ export function registerCustomOverlays(): void {
       };
 
       const figures: OverlayFigure[] = [
+        // Subtle gray right-side zone so left = real candles (black), right = forecast zone (gray)
+        {
+          type: 'rect',
+          ignoreEvent: true,
+          attrs: {
+            x: lastPt.x,
+            y: 0,
+            width: Math.max(0, bounding.width - lastPt.x),
+            height: bounding.height,
+          },
+          styles: { style: 'fill', color: 'rgba(130, 145, 165, 0.14)' },
+        },
         // Vertical origin line separating past (left) from Kronos forecast (right)
         {
           type: 'line',
