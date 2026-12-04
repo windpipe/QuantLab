@@ -272,3 +272,16 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
   `train_lora.py` and `cli.py`.
 - Verified locally: `pytest -q` (28 passed), `tsc --noEmit`, `vitest run`
   (665 passed, 3 opt-in skipped), `vite build` (1.59s), and MCP `tsc` all passed.
+
+## 2026-12-04 KST — Kronos 3-model chart forecast overlay (`feature/pattern-research`)
+
+- Added `quantlab/research/forecast.py` supporting `Kronos-base` (102M, 512),
+  `Kronos-small` (25M, 512), and `Kronos-mini` (4M, 2048) with cached predictor
+  loading and parallel Monte Carlo P10/P50/P90 trajectory bands.
+- Added `GET /kronos/models` and `POST /kronos/forecast` in `quantlab/api.py`.
+- Added `src/chart/quantlabForecast.ts`, registered `quantlabForecast` overlay in
+  `src/chart/overlays.ts` (never mutates real `dataList`, hidden during Replay),
+  and wired 3-model/horizon/sample controls in `src/ui/patternPanel.ts` & `src/app.ts`.
+- Verified locally: `pytest -q` (29 passed), RTX 3090 live forecast smoke test on
+  512 real BTC 5m bars (`NeoQuasar/Kronos-small`, 5 paths -> 24 bars), `tsc --noEmit`,
+  `vitest run` (667 passed, 3 opt-in skipped), `vite build` (349ms), and MCP `tsc`.

@@ -36,6 +36,7 @@ import { createQuantLabResults, fetchQuantLabReport, type QuantLabReport } from 
 import { baselineFillOverlays, QUANTLAB_FILL_GROUP } from './chart/quantlabFills';
 import { createPatternPanel } from './ui/patternPanel';
 import { patternOverlays, QUANTLAB_PATTERN_GROUP, type DetectedPattern } from './chart/quantlabPatterns';
+import { forecastOverlays, QUANTLAB_FORECAST_GROUP, type KronosForecastResult } from './chart/quantlabForecast';
 import { QuantLabSource } from './data/quantlab-source';
 
 const DRAWINGS_GROUP = 'drawings';
@@ -121,6 +122,7 @@ export class App {
   private quantlabRequest: Promise<QuantLabReport> | null = null;
   private quantlabReplay = false;
   private patternDetections: DetectedPattern[] = [];
+  private kronosForecast: KronosForecastResult | null = null;
   private readonly quantlabResults = createQuantLabResults(() => this.chart?.resize(), (report) => {
     this.quantlabReport = report;
     void this.refreshQuantLabFills();
@@ -133,6 +135,10 @@ export class App {
     onDetections: (detections) => {
       this.patternDetections = detections;
       this.refreshPatternOverlays();
+    },
+    onForecast: (forecast) => {
+      this.kronosForecast = forecast;
+      this.refreshForecastOverlay();
     },
     onFocusTime: (timestamp) => this.chart?.scrollToTimestamp(timestamp, 200),
     onResize: () => this.chart?.resize(),
@@ -360,6 +366,8 @@ export class App {
     if (this.layout.source !== 'quantlab') {
       this.chart.removeOverlay({ groupId: QUANTLAB_PATTERN_GROUP });
     }
+    this.chart.removeOverlay({ groupId: QUANTLAB_FORECAST_GROUP });
+    this.kronosForecast = null;
     const source = getSource(this.layout.source);
     this.el.symbolBtn.replaceChildren(
       h('span', { html: ICONS.search, class: 'symbol-icon' }),
@@ -388,9 +396,11 @@ export class App {
     this.patternPanel.root.hidden = active;
     this.chart.removeOverlay({ groupId: QUANTLAB_FILL_GROUP });
     this.chart.removeOverlay({ groupId: QUANTLAB_PATTERN_GROUP });
+    this.chart.removeOverlay({ groupId: QUANTLAB_FORECAST_GROUP });
     if (!active) {
       void this.refreshQuantLabFills();
       this.refreshPatternOverlays();
+      this.refreshForecastOverlay();
     }
   }
 
@@ -400,6 +410,18 @@ export class App {
     if (this.quantlabReplay || this.layout.source !== 'quantlab' || !this.patternDetections.length) return;
     const overlays = patternOverlays(this.patternDetections, this.chart.getDataList(), { replayActive: this.quantlabReplay });
     if (overlays.length) this.chart.createOverlay(overlays);
+  }
+
+  private refreshForecastOverlay(): void {
+    if (!this.chart) return;
+    this.chart.removeOverlay({ groupId: QUANTLAB_FORECAST_GROUP });
+    if (this.quantlabReplay || !this.kronosForecast) return;
+    const overlays = forecastOverlays(this.kronosForecast, this.chart.getDataList(), { replayActive: this.quantlabReplay });
+    if (overlays.length) {
+      this.chart.setOffsetRightDistance(Math.max(180, this.kronosForecast.pred_len * 10 + 90));
+      this.chart.createOverlay(overlays);
+      this.chart.scrollToRealTime(150);
+    }
   }
 
   private async refreshQuantLabFills(): Promise<void> {

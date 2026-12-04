@@ -9,9 +9,29 @@ from pydantic import BaseModel, Field
 
 from .model import TIMEFRAMES, series
 from .research.feedback import FeedbackStore
+from .research.forecast import KRONOS_MODELS, forecast_candles
+from .research.kronos_encoder import KronosUnavailableError
 from .research.schema import PrototypeSampleRef
 from .research.service import PatternService
 from .store import QualityError, Store, digest
+
+
+class ForecastCandleInput(BaseModel):
+    time: int
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float = 0.0
+
+
+class KronosForecastRequest(BaseModel):
+    model: str = Field("base", pattern="^(base|small|mini)$")
+    pred_len: int = Field(24, ge=4, le=96)
+    sample_count: int = Field(5, ge=1, le=15)
+    temperature: float = Field(1.0, ge=0.1, le=2.0)
+    top_p: float = Field(0.9, ge=0.1, le=1.0)
+    candles: list[ForecastCandleInput] = Field(..., min_length=16, max_length=2048)
 
 
 class PatternFeedbackRequest(BaseModel):
@@ -263,6 +283,26 @@ def create_app(root=None):
                 revision=req.revision,
             )
             return {"record": rec.to_dict(), "summary": fb.summary()}
+        except (ValueError, KeyError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/kronos/models")
+    def list_kronos_models():
+        return {"models": list(KRONOS_MODELS.values())}
+
+    @app.post("/kronos/forecast")
+    def run_kronos_forecast(req: KronosForecastRequest):
+        try:
+            return forecast_candles(
+                candles=[c.model_dump() for c in req.candles],
+                model_key=req.model,
+                pred_len=req.pred_len,
+                sample_count=req.sample_count,
+                temperature=req.temperature,
+                top_p=req.top_p,
+            )
+        except KronosUnavailableError as exc:
+            raise HTTPException(503, str(exc)) from exc
         except (ValueError, KeyError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
 

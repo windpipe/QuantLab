@@ -2,6 +2,7 @@ import { h } from './dom';
 import './patternPanel.css';
 import type { KLineData } from 'klinecharts';
 import type { DetectedPattern } from '../chart/quantlabPatterns';
+import type { KronosForecastResult } from '../chart/quantlabForecast';
 
 export interface PatternPanelContext {
   symbol: string;
@@ -9,6 +10,7 @@ export interface PatternPanelContext {
   source: string;
   bars: () => readonly KLineData[];
   onDetections: (detections: DetectedPattern[]) => void;
+  onForecast: (forecast: KronosForecastResult | null) => void;
   onFocusTime: (timestamp: number) => void;
   onResize: () => void;
 }
@@ -107,10 +109,34 @@ export function createPatternPanel(ctx: PatternPanelContext) {
   const scanBtn = h('button', { class: 'btn btn-primary', type: 'button' }, '패턴 찾기');
   const clearBtn = h('button', { class: 'ql-chart-button', type: 'button' }, '패턴 지우기');
 
+  const kronosModelSelect = h(
+    'select',
+    { class: 'ql-chart-select', 'aria-label': 'Kronos 모델 선택' },
+    h('option', { value: 'base', selected: true }, 'Kronos-base (102M · 정밀 · 512봉)'),
+    h('option', { value: 'small' }, 'Kronos-small (25M · 빠름 · 512봉)'),
+    h('option', { value: 'mini' }, 'Kronos-mini (4M · 장기 · 2048봉)'),
+  );
+  const predLenSelect = h(
+    'select',
+    { class: 'ql-chart-select', 'aria-label': '예측 봉 수' },
+    h('option', { value: '12' }, '향후 12봉'),
+    h('option', { value: '24', selected: true }, '향후 24봉'),
+    h('option', { value: '48' }, '향후 48봉'),
+  );
+  const sampleSelect = h(
+    'select',
+    { class: 'ql-chart-select', 'aria-label': '몬테카를로 경로 수' },
+    h('option', { value: '1' }, '1경로 (빠름)'),
+    h('option', { value: '5', selected: true }, '5경로 (P10-P90)'),
+    h('option', { value: '10' }, '10경로 (정밀)'),
+  );
+  const forecastBtn = h('button', { class: 'btn', type: 'button' }, 'Kronos 미래 예측');
+  const clearForecastBtn = h('button', { class: 'ql-chart-button', type: 'button' }, '예측 지우기');
+
   const statusEl = h(
     'p',
     { class: 'ql-pattern-status', role: 'status' },
-    '불 플래그·헤드앤숄더·망치형 등 차트/캔들 패턴을 퍼지 유사도로 검출해 차트에 표시합니다.',
+    '불 플래그·헤드앤숄더·망치형 등 패턴 검출과 Kronos 미래 캔들 예측(탐색 참고용)을 차트에 표시합니다.',
   );
   const outputEl = h('div');
 
@@ -124,8 +150,17 @@ export function createPatternPanel(ctx: PatternPanelContext) {
     scanBtn,
     clearBtn,
   );
+  const forecastControls = h(
+    'div',
+    { class: 'ql-pattern-controls' },
+    h('label', {}, 'Kronos', kronosModelSelect),
+    h('label', {}, '예측', predLenSelect),
+    h('label', {}, '샘플', sampleSelect),
+    forecastBtn,
+    clearForecastBtn,
+  );
 
-  const body = h('div', { class: 'ql-pattern-body', hidden: true }, controls, statusEl, outputEl);
+  const body = h('div', { class: 'ql-pattern-body', hidden: true }, controls, forecastControls, statusEl, outputEl);
   const titleSpan = h('span', {}, `AI 패턴 검출기 · ${currentSymbol} ${currentTimeframe}`);
   const toggleHint = h('span', {}, '열기 ▴');
   const toggle = h('button', { class: 'ql-pattern-toggle', 'aria-expanded': 'false' }, titleSpan, toggleHint);
@@ -309,6 +344,57 @@ export function createPatternPanel(ctx: PatternPanelContext) {
     ctx.onDetections([]);
     outputEl.replaceChildren();
     statusEl.textContent = '차트 패턴 오버레이를 지웠습니다.';
+  });
+
+  forecastBtn.addEventListener('click', async () => {
+    const bars = ctx.bars();
+    if (bars.length < 16) {
+      statusEl.textContent = `Kronos 예측에는 최소 16봉이 필요합니다 (현재 ${bars.length}봉).`;
+      return;
+    }
+    const model = kronosModelSelect.value;
+    const maxCtx = model === 'mini' ? 2048 : 512;
+    const sliced = bars.slice(-maxCtx).map((b) => ({
+      time: b.timestamp,
+      open: b.open,
+      high: b.high,
+      low: b.low,
+      close: b.close,
+      volume: b.volume ?? 0,
+    }));
+    forecastBtn.disabled = true;
+    statusEl.textContent = `Kronos-${model} 예측 실행 중 (${sliced.length}봉 입력 → 향후 ${predLenSelect.value}봉)… 첫 실행 시 모델 다운로드로 수 초 걸릴 수 있습니다.`;
+    try {
+      const res = await fetch(`${API_BASE}/kronos/forecast`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          pred_len: Number(predLenSelect.value) || 24,
+          sample_count: Number(sampleSelect.value) || 5,
+          candles: sliced,
+        }),
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as KronosForecastResult;
+      ctx.onForecast(data);
+      const s = data.summary;
+      const sign = s.expected_change_pct >= 0 ? '+' : '';
+      statusEl.textContent = `Kronos-${data.model_key} 완료 (${data.device}, ${data.elapsed_ms.toFixed(0)}ms) · 예상 변화 ${sign}${s.expected_change_pct.toFixed(2)}% (P10 ${s.p10_end_pct.toFixed(2)}% ~ P90 ${s.p90_end_pct.toFixed(2)}%) · 상승 경로 ${(s.upside_prob * 100).toFixed(0)}% [참고용·실제 시세 아님]`;
+    } catch (error) {
+      statusEl.textContent = `Kronos 예측 실패: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      forecastBtn.disabled = false;
+    }
+  });
+
+  clearForecastBtn.addEventListener('click', () => {
+    ctx.onForecast(null);
+    statusEl.textContent = 'Kronos 미래 예측 오버레이를 지웠습니다.';
   });
 
   toggle.addEventListener('click', () => {

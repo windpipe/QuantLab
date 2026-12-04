@@ -408,3 +408,41 @@ def test_piecewise_time_warp_and_hard_negative_loss():
     loss_with_hn = _supcon_and_hard_neg_loss(emb, labels, hn_targets)
     loss_no_hn = _supcon_and_hard_neg_loss(emb, labels, torch.full_like(hn_targets, -1))
     assert float(loss_with_hn.item()) > float(loss_no_hn.item())
+
+
+def test_kronos_forecast_service_and_models_endpoint(tmp_path):
+    import pandas as pd
+    from quantlab.research.forecast import forecast_candles
+
+    client = TestClient(create_app(tmp_path))
+    models = client.get("/kronos/models")
+    assert models.status_code == 200
+    keys = {m["key"] for m in models.json()["models"]}
+    assert keys == {"base", "small", "mini"}
+
+    class _MockPredictor:
+        def predict_batch(self, df_list, x_ts_list, y_ts_list, pred_len, **_kw):
+            out = []
+            for idx, (df, y_ts) in enumerate(zip(df_list, y_ts_list)):
+                base = float(df["close"].iloc[-1])
+                drift = 1.002 + idx * 0.001
+                rows = []
+                p = base
+                for _ in range(pred_len):
+                    nxt = p * drift
+                    rows.append([p, max(p, nxt) * 1.001, min(p, nxt) * 0.999, nxt, 20.0, nxt * 20.0])
+                    p = nxt
+                out.append(pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume", "amount"], index=y_ts))
+            return out
+
+    bars = [
+        {"time": i * STEP, "open": 100.0 + i * 0.1, "high": 100.5 + i * 0.1, "low": 99.5 + i * 0.1, "close": 100.2 + i * 0.1, "volume": 10.0}
+        for i in range(40)
+    ]
+    res = forecast_candles(bars, model_key="base", pred_len=12, sample_count=5, predictor_override=_MockPredictor())
+    assert res["model_key"] == "base"
+    assert len(res["candles"]) == 12
+    assert len(res["bands"]) == 12
+    assert res["candles"][0]["time"] == 40 * STEP
+    assert res["bands"][-1]["p90"] >= res["bands"][-1]["p50"] >= res["bands"][-1]["p10"]
+    assert res["summary"]["upside_prob"] == 1.0

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { patternOverlays, QUANTLAB_PATTERN_GROUP, type DetectedPattern } from '../src/chart/quantlabPatterns';
+import { forecastOverlays, QUANTLAB_FORECAST_GROUP, type KronosForecastResult } from '../src/chart/quantlabForecast';
 
 const bars = [
   { timestamp: 1000, open: 100, high: 102, low: 99, close: 101 },
@@ -73,5 +74,54 @@ describe('patternOverlays', () => {
       },
     };
     expect(patternOverlays([outOfRange, invalidBox], bars)).toEqual([]);
+  });
+});
+
+describe('forecastOverlays', () => {
+  const forecast: KronosForecastResult = {
+    model_key: 'base',
+    model_id: 'NeoQuasar/Kronos-base',
+    device: 'cuda:0',
+    context_bars: 512,
+    pred_len: 2,
+    sample_count: 5,
+    step_ms: 1000,
+    anchor_times: [4000, 5000],
+    anchor_closes: [109, 104],
+    elapsed_ms: 420,
+    summary: {
+      last_close: 104,
+      predicted_end_close: 106.5,
+      expected_change_pct: 2.404,
+      upside_prob: 0.8,
+      p10_end_pct: -0.5,
+      p90_end_pct: 4.2,
+    },
+    candles: [
+      { time: 6000, open: 104, high: 106, low: 103.5, close: 105.2, volume: 20 },
+      { time: 7000, open: 105.2, high: 107.2, low: 104.8, close: 106.5, volume: 22 },
+    ],
+    bands: [
+      { time: 6000, p10: 103.8, p50: 105.2, p90: 106.1 },
+      { time: 7000, p10: 103.5, p50: 106.5, p90: 108.4 },
+    ],
+  };
+
+  it('anchors quantlabForecast to the last two real bars without mutating bars', () => {
+    const overlays = forecastOverlays(forecast, bars);
+    expect(overlays).toHaveLength(1);
+    expect(overlays[0].name).toBe('quantlabForecast');
+    expect(overlays[0].groupId).toBe(QUANTLAB_FORECAST_GROUP);
+    expect(overlays[0].points).toEqual([
+      { timestamp: 4000, value: 109 },
+      { timestamp: 5000, value: 104 },
+    ]);
+    expect(overlays[0].extendData.badgeText).toContain('Kronos-base');
+    expect(overlays[0].extendData.candles).toHaveLength(2);
+  });
+
+  it('hides forecast overlays while Replay is active or anchor bars do not match', () => {
+    expect(forecastOverlays(forecast, bars, { replayActive: true })).toEqual([]);
+    expect(forecastOverlays({ ...forecast, anchor_times: [1000, 2000] }, bars)).toEqual([]);
   });
 });

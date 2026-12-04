@@ -1,5 +1,6 @@
 import { registerOverlay, type OverlayFigure } from 'klinecharts';
 import type { QuantLabPatternExtendData } from './quantlabPatterns';
+import type { QuantLabForecastExtendData } from './quantlabForecast';
 
 export interface DrawingTool {
   /** Chart engine overlay name. */
@@ -169,6 +170,103 @@ export function registerCustomOverlays(): void {
             styles: { style: 'fill', color: '#ffd600' },
           });
         }
+      }
+
+      return figures;
+    },
+  });
+
+  registerOverlay<QuantLabForecastExtendData>({
+    name: 'quantlabForecast',
+    totalStep: 2,
+    needDefaultPointFigure: false,
+    needDefaultXAxisFigure: false,
+    needDefaultYAxisFigure: false,
+    createPointFigures: ({ coordinates, overlay, chart }): OverlayFigure[] => {
+      const data = overlay.extendData;
+      if (!data || coordinates.length < 2 || !data.candles.length) return [];
+      const [prevPt, lastPt] = coordinates;
+      const barSpacing = Math.max(4, lastPt.x - prevPt.x);
+      const bodyWidth = Math.max(2, Math.min(barSpacing * 0.62, 10));
+
+      const toY = (value: number): number | null => {
+        const px = chart.convertToPixel({ value }, { paneId: 'candle_pane' }) as { y?: number } | Array<{ y?: number }>;
+        const y = Array.isArray(px) ? px[0]?.y : px?.y;
+        return typeof y === 'number' && Number.isFinite(y) ? y : null;
+      };
+
+      const figures: OverlayFigure[] = [];
+      const upperBand: Array<{ x: number; y: number }> = [{ x: lastPt.x, y: lastPt.y }];
+      const lowerBand: Array<{ x: number; y: number }> = [{ x: lastPt.x, y: lastPt.y }];
+      const medianLine: Array<{ x: number; y: number }> = [{ x: lastPt.x, y: lastPt.y }];
+
+      data.bands.forEach((b, i) => {
+        const x = lastPt.x + (i + 1) * barSpacing;
+        const y90 = toY(b.p90);
+        const y50 = toY(b.p50);
+        const y10 = toY(b.p10);
+        if (y90 !== null) upperBand.push({ x, y: y90 });
+        if (y50 !== null) medianLine.push({ x, y: y50 });
+        if (y10 !== null) lowerBand.push({ x, y: y10 });
+      });
+
+      if (upperBand.length >= 2 && lowerBand.length >= 2) {
+        figures.push({
+          type: 'polygon',
+          ignoreEvent: true,
+          attrs: { coordinates: [...upperBand, ...lowerBand.reverse()] },
+          styles: { style: 'fill', color: 'rgba(0, 184, 212, 0.14)' },
+        });
+      }
+
+      data.candles.forEach((c, i) => {
+        const x = lastPt.x + (i + 1) * barSpacing;
+        const yO = toY(c.open);
+        const yH = toY(c.high);
+        const yL = toY(c.low);
+        const yC = toY(c.close);
+        if (yO === null || yH === null || yL === null || yC === null) return;
+        const up = c.close >= c.open;
+        const color = up ? 'rgba(34, 171, 148, 0.65)' : 'rgba(242, 54, 69, 0.65)';
+        figures.push({
+          type: 'line',
+          ignoreEvent: true,
+          attrs: { coordinates: [{ x, y: yH }, { x, y: yL }] },
+          styles: { color, size: 1 },
+        });
+        const top = Math.min(yO, yC);
+        const height = Math.max(1.5, Math.abs(yC - yO));
+        figures.push({
+          type: 'rect',
+          ignoreEvent: true,
+          attrs: { x: x - bodyWidth / 2, y: top, width: bodyWidth, height },
+          styles: { style: 'stroke_fill', color: up ? 'rgba(34, 171, 148, 0.35)' : 'rgba(242, 54, 69, 0.35)', borderColor: color, borderSize: 1 },
+        });
+      });
+
+      if (medianLine.length >= 2) {
+        figures.push({
+          type: 'line',
+          ignoreEvent: true,
+          attrs: { coordinates: medianLine },
+          styles: { style: 'dashed', color: '#00e5ff', size: 1.8 },
+        });
+        const tip = medianLine[medianLine.length - 1];
+        figures.push({
+          type: 'text',
+          ignoreEvent: true,
+          attrs: { x: tip.x + 6, y: tip.y, text: data.badgeText, align: 'left', baseline: 'middle' },
+          styles: {
+            color: '#ffffff',
+            size: 11,
+            backgroundColor: '#00838f',
+            borderRadius: 3,
+            paddingLeft: 6,
+            paddingRight: 6,
+            paddingTop: 3,
+            paddingBottom: 3,
+          },
+        });
       }
 
       return figures;
