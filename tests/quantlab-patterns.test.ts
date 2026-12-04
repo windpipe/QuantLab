@@ -120,8 +120,20 @@ describe('forecastOverlays', () => {
     expect(overlays[0].extendData.candles).toHaveLength(2);
   });
 
-  it('hides forecast overlays while Replay is active or anchor bars do not match', () => {
-    expect(forecastOverlays(forecast, bars, { replayActive: true })).toEqual([]);
-    expect(forecastOverlays({ ...forecast, anchor_times: [1000, 2000] }, bars)).toEqual([]);
+  it('keeps forecast anchored at the origin vertical line during Replay as new real bars arrive', () => {
+    const advancedBars = [
+      ...bars,
+      { timestamp: 6000, open: 104, high: 106, low: 103, close: 105.5 },
+      { timestamp: 7000, open: 105.5, high: 107, low: 104.5, close: 106.8 },
+    ];
+    const overlays = forecastOverlays(forecast, advancedBars, { replayActive: true });
+    expect(overlays).toHaveLength(1);
+    expect(overlays[0].points).toEqual([
+      { timestamp: 4000, value: 109 },
+      { timestamp: 5000, value: 104 },
+    ]);
+    expect(overlays[0].extendData.originLabel).toContain('리플레이');
+    // Still rejects when the forecast's anchor bars do not exist in the loaded bars
+    expect(forecastOverlays({ ...forecast, anchor_times: [8000, 9000] }, advancedBars, { replayActive: true })).toEqual([]);
   });
 });

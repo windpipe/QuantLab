@@ -182,7 +182,7 @@ export function registerCustomOverlays(): void {
     needDefaultPointFigure: false,
     needDefaultXAxisFigure: false,
     needDefaultYAxisFigure: false,
-    createPointFigures: ({ coordinates, overlay, chart }): OverlayFigure[] => {
+    createPointFigures: ({ coordinates, overlay, bounding, chart }): OverlayFigure[] => {
       const data = overlay.extendData;
       if (!data || coordinates.length < 2 || !data.candles.length) return [];
       const [prevPt, lastPt] = coordinates;
@@ -195,7 +195,35 @@ export function registerCustomOverlays(): void {
         return typeof y === 'number' && Number.isFinite(y) ? y : null;
       };
 
-      const figures: OverlayFigure[] = [];
+      const figures: OverlayFigure[] = [
+        // Vertical origin line separating past (left) from Kronos forecast (right)
+        {
+          type: 'line',
+          ignoreEvent: true,
+          attrs: {
+            coordinates: [
+              { x: lastPt.x, y: 0 },
+              { x: lastPt.x, y: bounding.height },
+            ],
+          },
+          styles: { style: 'dashed', color: 'rgba(0, 229, 255, 0.85)', size: 1.5 },
+        },
+        {
+          type: 'text',
+          ignoreEvent: true,
+          attrs: { x: lastPt.x + 6, y: 12, text: data.originLabel || '예측 기준 ▶', align: 'left', baseline: 'top' },
+          styles: {
+            color: '#ffffff',
+            size: 11,
+            backgroundColor: 'rgba(0, 131, 143, 0.9)',
+            borderRadius: 3,
+            paddingLeft: 6,
+            paddingRight: 6,
+            paddingTop: 2,
+            paddingBottom: 2,
+          },
+        },
+      ];
       const upperBand: Array<{ x: number; y: number }> = [{ x: lastPt.x, y: lastPt.y }];
       const lowerBand: Array<{ x: number; y: number }> = [{ x: lastPt.x, y: lastPt.y }];
       const medianLine: Array<{ x: number; y: number }> = [{ x: lastPt.x, y: lastPt.y }];

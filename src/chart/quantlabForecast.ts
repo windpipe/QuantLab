@@ -41,6 +41,7 @@ export interface KronosForecastResult {
 
 export interface QuantLabForecastExtendData {
   badgeText: string;
+  originLabel: string;
   anchorClose: number;
   candles: ForecastCandle[];
   bands: ForecastBand[];
@@ -48,29 +49,39 @@ export interface QuantLabForecastExtendData {
 
 export const QUANTLAB_FORECAST_GROUP = 'quantlab-kronos-forecast';
 
-/** Build a locked `quantlabForecast` overlay anchored to the last two real chart bars.
+/** Build a locked `quantlabForecast` overlay anchored to the forecast origin bars.
  *
- * Never mutates real OHLCV dataList; returns [] while Replay is active.
+ * Matches `anchor_times` anywhere in `bars` so during Replay the vertical origin line
+ * and predicted candles stay fixed while subsequent real candles advance over them.
+ * Never mutates real OHLCV `dataList`.
  */
 export function forecastOverlays(
   result: KronosForecastResult | null,
   bars: readonly KLineData[],
   options: { replayActive?: boolean } = {},
 ) {
-  if (options.replayActive || !result || bars.length < 2 || !result.candles.length) return [];
+  if (!result || bars.length < 2 || !result.candles.length) return [];
 
   const [tPrev, tLast] = result.anchor_times;
-  const lastBar = bars[bars.length - 1];
-  const prevBar = bars[bars.length - 2];
-  // Require forecast anchor to match the current chart's tail bar
-  if (lastBar.timestamp !== tLast || prevBar.timestamp !== tPrev) return [];
+  let prevBar: KLineData | undefined;
+  let lastBar: KLineData | undefined;
+  for (let i = bars.length - 1; i >= 1; i--) {
+    if (bars[i].timestamp === tLast && bars[i - 1].timestamp === tPrev) {
+      lastBar = bars[i];
+      prevBar = bars[i - 1];
+      break;
+    }
+  }
+  if (!prevBar || !lastBar) return [];
 
   const sign = result.summary.expected_change_pct >= 0 ? '+' : '';
   const upPct = Math.round(result.summary.upside_prob * 100);
   const badgeText = `Kronos-${result.model_key} (${result.pred_len}봉) · ${sign}${result.summary.expected_change_pct.toFixed(2)}% · 상승 ${upPct}%`;
+  const originLabel = options.replayActive ? '리플레이 기준 ▶ 예측' : '예측 기준 ▶';
 
   const extendData: QuantLabForecastExtendData = {
     badgeText,
+    originLabel,
     anchorClose: lastBar.close,
     candles: result.candles,
     bands: result.bands,

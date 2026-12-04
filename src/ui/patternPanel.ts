@@ -412,5 +412,15 @@ export function createPatternPanel(ctx: PatternPanelContext) {
     titleSpan.textContent = `AI 패턴 검출기 · ${symbol} ${timeframe}`;
   };
 
-  return { root, setContext };
+  const setReplay = (active: boolean) => {
+    controls.hidden = active;
+    if (active) {
+      outputEl.replaceChildren();
+      statusEl.textContent = '리플레이 모드: 현재 시점까지의 캔들만 사용해 Kronos 미래 예측을 실행합니다. 세로 기준선 오른쪽에 예측이 표시됩니다.';
+    } else {
+      statusEl.textContent = '불 플래그·헤드앤숄더·망치형 등 패턴 검출과 Kronos 미래 캔들 예측(탐색 참고용)을 차트에 표시합니다.';
+    }
+  };
+
+  return { root, setContext, setReplay };
 }

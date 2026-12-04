@@ -358,8 +358,8 @@ export class App {
 
   private updateHeader(): void {
     this.quantlabResults.root.hidden = this.quantlabReplay;
-    this.patternPanel.root.hidden = this.quantlabReplay;
     this.patternPanel.setContext(this.layout.source, this.layout.symbol, this.layout.timeframe);
+    this.patternPanel.setReplay(this.quantlabReplay);
     if (this.layout.source !== 'quantlab' || this.layout.symbol !== 'BTCUSDT' || this.layout.timeframe !== '5m') {
       this.chart.removeOverlay({ groupId: QUANTLAB_FILL_GROUP });
     }
@@ -393,14 +393,14 @@ export class App {
   onReplayChange(active: boolean): void {
     this.quantlabReplay = active;
     this.quantlabResults.root.hidden = active;
-    this.patternPanel.root.hidden = active;
+    this.patternPanel.setReplay(active);
     this.chart.removeOverlay({ groupId: QUANTLAB_FILL_GROUP });
     this.chart.removeOverlay({ groupId: QUANTLAB_PATTERN_GROUP });
     this.chart.removeOverlay({ groupId: QUANTLAB_FORECAST_GROUP });
+    this.kronosForecast = null;
     if (!active) {
       void this.refreshQuantLabFills();
       this.refreshPatternOverlays();
-      this.refreshForecastOverlay();
     }
   }
 
@@ -415,12 +415,12 @@ export class App {
   private refreshForecastOverlay(): void {
     if (!this.chart) return;
     this.chart.removeOverlay({ groupId: QUANTLAB_FORECAST_GROUP });
-    if (this.quantlabReplay || !this.kronosForecast) return;
+    if (!this.kronosForecast) return;
     const overlays = forecastOverlays(this.kronosForecast, this.chart.getDataList(), { replayActive: this.quantlabReplay });
     if (overlays.length) {
       this.chart.setOffsetRightDistance(Math.max(180, this.kronosForecast.pred_len * 10 + 90));
       this.chart.createOverlay(overlays);
-      this.chart.scrollToRealTime(150);
+      if (!this.quantlabReplay) this.chart.scrollToRealTime(150);
     }
   }
 

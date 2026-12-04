@@ -285,3 +285,16 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
 - Verified locally: `pytest -q` (29 passed), RTX 3090 live forecast smoke test on
   512 real BTC 5m bars (`NeoQuasar/Kronos-small`, 5 paths -> 24 bars), `tsc --noEmit`,
   `vitest run` (667 passed, 3 opt-in skipped), `vite build` (349ms), and MCP `tsc`.
+
+## 2026-12-05 KST — Replay-anchored Kronos forecast & vertical origin line
+
+- Added vertical dashed forecast origin line (`리플레이 기준 ▶ 예측` / `예측 기준 ▶`)
+  to `quantlabForecast` in `src/chart/overlays.ts` separating past candles (left)
+  from Kronos predictions (right).
+- Updated `src/chart/quantlabForecast.ts`, `src/ui/patternPanel.ts`, and `src/app.ts`
+  so Kronos forecast controls remain usable during Replay (using strictly bars up to
+  the replay cursor, while full-period backtests and snapshot pattern scans remain
+  isolated), and the forecast stays anchored at its origin vertical line as Replay
+  steps forward so real candles overlay the forecast directly.
+- Verified locally: `tsc --noEmit`, `vitest run` (667 passed, 3 opt-in skipped),
+  `vite build` (256ms), and MCP `tsc` all passed.
