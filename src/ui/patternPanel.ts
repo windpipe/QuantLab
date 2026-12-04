@@ -22,9 +22,15 @@ interface HorizonStats {
   avg_mae_pct: number | null;
 }
 
+interface PatternScanDetection extends DetectedPattern {
+  scale?: string;
+  snapshot_revision?: string;
+  outcomes?: Record<string, { return_pct: number }>;
+}
+
 interface PatternScanResponse {
   encoder_id: string;
-  detections: Array<DetectedPattern & { outcomes?: Record<string, { return_pct: number }> }>;
+  detections: PatternScanDetection[];
   statistics?: { sample_count: number; horizons: Record<string, HorizonStats> } | null;
 }
 
@@ -144,6 +150,50 @@ export function createPatternPanel(ctx: PatternPanelContext) {
     }
   };
 
+  const submitFeedback = async (
+    det: PatternScanDetection,
+    encoderId: string,
+    verdict: 'positive' | 'negative',
+    posBtn: HTMLButtonElement,
+    negBtn: HTMLButtonElement,
+  ) => {
+    posBtn.disabled = true;
+    negBtn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE}/patterns/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: currentSymbol,
+          timeframe: currentTimeframe,
+          pattern_name: det.pattern_name ?? 'unknown',
+          scale: det.scale ?? 'mid',
+          category: det.geometry?.pattern_type ?? 'arbitrary',
+          start_time: det.start_time,
+          end_time: det.end_time,
+          verdict,
+          similarity: det.similarity,
+          encoder_id: encoderId,
+          revision: det.snapshot_revision ?? null,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = (await res.json()) as { summary?: { positive: number; negative: number; total: number } };
+      posBtn.classList.toggle('active-pos', verdict === 'positive');
+      negBtn.classList.toggle('active-neg', verdict === 'negative');
+      const sum = payload.summary;
+      if (sum) {
+        statusEl.textContent = `피드백 저장 완료 (누적 👍 ${sum.positive} / 👎 ${sum.negative}, 총 ${sum.total}건) · LoRA 재학습 시 Hard Negative로 자동 반영됩니다.`;
+      }
+    } catch (error) {
+      statusEl.textContent = `피드백 저장 실패: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      posBtn.disabled = false;
+      negBtn.disabled = false;
+    }
+  };
+
   const renderScanResult = (data: PatternScanResponse) => {
     const h24 = data.statistics?.horizons?.['24'];
     const statCard = (label: string, val: string) => h('div', { class: 'ql-metric' }, h('span', {}, label), h('strong', {}, val));
@@ -163,6 +213,16 @@ export function createPatternPanel(ctx: PatternPanelContext) {
 
     const rows = data.detections.map((d) => {
       const o24 = d.outcomes?.['24']?.return_pct;
+      const posBtn = h('button', { class: 'ql-fb-btn', type: 'button', title: '진짜 패턴으로 저장 (Positive)' }, '👍');
+      const negBtn = h('button', { class: 'ql-fb-btn', type: 'button', title: '가짜 오탐으로 저장 (Hard Negative)' }, '👎');
+      posBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void submitFeedback(d, data.encoder_id, 'positive', posBtn, negBtn);
+      });
+      negBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void submitFeedback(d, data.encoder_id, 'negative', posBtn, negBtn);
+      });
       return h(
         'tr',
         {
@@ -173,6 +233,7 @@ export function createPatternPanel(ctx: PatternPanelContext) {
         h('td', {}, `${d.pattern_name ?? 'pattern'} · ${formatKst(d.start_time)} – ${formatKst(d.end_time)}`),
         h('td', {}, `${(d.similarity * 100).toFixed(1)}%`),
         h('td', { class: o24 !== undefined && o24 < 0 ? 'ql-negative' : '' }, o24 !== undefined ? `${o24.toFixed(2)}%` : '—'),
+        h('td', {}, h('span', { class: 'ql-fb-group' }, posBtn, negBtn)),
       );
     });
 
@@ -184,7 +245,18 @@ export function createPatternPanel(ctx: PatternPanelContext) {
         h(
           'table',
           { class: 'ql-pattern-table' },
-          h('thead', {}, h('tr', {}, h('th', {}, '검출 패턴 · 구간 (KST, 클릭 이동)'), h('th', {}, '유사도'), h('th', {}, '+24봉 수익률'))),
+          h(
+            'thead',
+            {},
+            h(
+              'tr',
+              {},
+              h('th', {}, '검출 패턴 · 구간 (KST, 클릭 이동)'),
+              h('th', {}, '유사도'),
+              h('th', {}, '+24봉 수익률'),
+              h('th', {}, '학습 피드백'),
+            ),
+          ),
           h('tbody', {}, ...rows),
         ),
       ),

@@ -342,3 +342,69 @@ def test_builtin_presets_scan_without_manual_registration(tmp_path):
     assert len(payload["detections"]) >= 1
     assert payload["detections"][0]["pattern_name"] == "bullish_flag"
     assert payload["statistics"] is not None
+
+
+def test_feedback_store_and_api(tmp_path):
+    client = TestClient(create_app(tmp_path))
+
+    r1 = client.post(
+        "/patterns/feedback",
+        json={
+            "symbol": "BTCUSDT",
+            "timeframe": "5m",
+            "pattern_name": "bullish_flag",
+            "scale": "mid",
+            "category": "channel",
+            "start_time": 30 * STEP,
+            "end_time": 61 * STEP,
+            "verdict": "positive",
+            "similarity": 0.91,
+            "encoder_id": "cpu-ohlcv-l32",
+        },
+    )
+    assert r1.status_code == 200, r1.text
+    r2 = client.post(
+        "/patterns/feedback",
+        json={
+            "symbol": "BTCUSDT",
+            "timeframe": "5m",
+            "pattern_name": "bullish_flag",
+            "scale": "mid",
+            "category": "channel",
+            "start_time": 80 * STEP,
+            "end_time": 111 * STEP,
+            "verdict": "negative",
+            "similarity": 0.86,
+            "encoder_id": "cpu-ohlcv-l32",
+        },
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["summary"]["positive"] == 1
+    assert r2.json()["summary"]["negative"] == 1
+
+    listed = client.get("/patterns/feedback", params={"pattern": "bullish_flag"})
+    assert listed.status_code == 200
+    assert len(listed.json()["records"]) == 2
+
+
+def test_piecewise_time_warp_and_hard_negative_loss():
+    torch = pytest.importorskip("torch")
+    from quantlab.research.train_lora import _supcon_and_hard_neg_loss, piecewise_time_warp
+
+    seg = np.array(_bullish_flag_segment(100.0, 12, 20), dtype=np.float32)
+    rng = np.random.default_rng(7)
+    warped = piecewise_time_warp(seg, rng)
+    assert warped.shape == seg.shape
+    # OHLC invariants preserved after piecewise time-warp
+    assert np.all(warped[:, 1] >= np.maximum(warped[:, 0], warped[:, 3]) - 1e-4)
+    assert np.all(warped[:, 2] <= np.minimum(warped[:, 0], warped[:, 3]) + 1e-4)
+
+    # Hard-negative repulsion loss activates when a rejected sample is too close to its rejected class centroid
+    emb = torch.nn.functional.normalize(
+        torch.tensor([[1.0, 0.0], [0.98, 0.1], [0.95, 0.2], [0.0, 1.0]], dtype=torch.float32), dim=-1
+    )
+    labels = torch.tensor([0, 0, 100, 1], dtype=torch.long)
+    hn_targets = torch.tensor([-1, -1, 0, -1], dtype=torch.long)  # sample 2 rejected from class 0
+    loss_with_hn = _supcon_and_hard_neg_loss(emb, labels, hn_targets)
+    loss_no_hn = _supcon_and_hard_neg_loss(emb, labels, torch.full_like(hn_targets, -1))
+    assert float(loss_with_hn.item()) > float(loss_no_hn.item())

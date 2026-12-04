@@ -8,9 +8,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from .model import TIMEFRAMES, series
+from .research.feedback import FeedbackStore
 from .research.schema import PrototypeSampleRef
 from .research.service import PatternService
 from .store import QualityError, Store, digest
+
+
+class PatternFeedbackRequest(BaseModel):
+    symbol: str
+    timeframe: str
+    pattern_name: str = Field(..., min_length=1, max_length=64)
+    scale: str = Field("mid", pattern="^(short|mid|long)$")
+    category: str = Field("arbitrary", pattern="^(wave|channel|candle|arbitrary)$")
+    start_time: int
+    end_time: int
+    verdict: str = Field(..., pattern="^(positive|negative)$")
+    similarity: float = 0.0
+    encoder_id: str = ""
+    revision: str | None = None
 
 
 class PatternQueryRequest(BaseModel):
@@ -219,6 +234,35 @@ def create_app(root=None):
                 limit=limit,
                 revision=revision,
             ).to_dict()
+        except (ValueError, KeyError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/patterns/feedback")
+    def get_pattern_feedback(pattern: str | None = None):
+        fb = FeedbackStore(store().root)
+        return {
+            "summary": fb.summary(),
+            "records": [r.to_dict() for r in fb.list_records(pattern_name=pattern)],
+        }
+
+    @app.post("/patterns/feedback")
+    def post_pattern_feedback(req: PatternFeedbackRequest):
+        try:
+            fb = FeedbackStore(store().root)
+            rec = fb.add(
+                symbol=req.symbol,
+                timeframe=req.timeframe,
+                pattern_name=req.pattern_name,
+                scale=req.scale,
+                category=req.category,
+                start_time=req.start_time,
+                end_time=req.end_time,
+                verdict=req.verdict,
+                similarity=req.similarity,
+                encoder_id=req.encoder_id,
+                revision=req.revision,
+            )
+            return {"record": rec.to_dict(), "summary": fb.summary()}
         except (ValueError, KeyError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
 

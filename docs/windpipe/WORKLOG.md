@@ -264,3 +264,11 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
   25.554 ms. Slight lift over zero-shot on hammer/bullish_flag, still behind
   `cpu-ohlcv-l32` (0.105 / 0.0783 / 0.1525, +1.3022 margin, 3.616 ms). Keeping
   `cpu-ohlcv-l32` + FAISS as default scanner.
+- Added Active Learning feedback loop (`quantlab/research/feedback.py`,
+  `GET/POST /patterns/feedback`, UI `👍/👎` buttons in `src/ui/patternPanel.ts`),
+  Piecewise Time-Warp internal-ratio augmentation (`piecewise_time_warp`),
+  Hard-Negative Repulsion Loss on user-rejected `👎` samples, and multi-symbol /
+  multi-timeframe (`--symbols`, `--timeframes`, `--all-stored`) support in
+  `train_lora.py` and `cli.py`.
+- Verified locally: `pytest -q` (28 passed), `tsc --noEmit`, `vitest run`
+  (665 passed, 3 opt-in skipped), `vite build` (1.59s), and MCP `tsc` all passed.

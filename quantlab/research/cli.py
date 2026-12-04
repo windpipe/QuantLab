@@ -47,9 +47,12 @@ def main():
     ev.add_argument("--device", default="auto")
     ev.add_argument("--batch-size", type=int, default=64)
 
-    tr = sub.add_parser("train-lora", help="Train Phase B Contrastive LoRA adapter on Train 70% split")
+    tr = sub.add_parser("train-lora", help="Train Phase B Contrastive LoRA adapter (supports multi-symbol/timeframe & feedback)")
     tr.add_argument("--symbol", default="BTCUSDT")
     tr.add_argument("--timeframe", default="5m")
+    tr.add_argument("--symbols", default=None, help="Comma-separated symbols, e.g. BTCUSDT,ETHUSDT,SOLUSDT")
+    tr.add_argument("--timeframes", default=None, help="Comma-separated timeframes, e.g. 5m,15m,1h")
+    tr.add_argument("--all-stored", action="store_true", help="Train across all validated series in Store")
     tr.add_argument("--kronos-repo", required=True)
     tr.add_argument("--output-name", default="kronos-small-lora-v1")
     tr.add_argument("--epochs", type=int, default=8)
@@ -61,11 +64,16 @@ def main():
     store = Store(args.data_root)
     if args.command == "train-lora":
         from .train_lora import train_kronos_lora
+        sym_list = [s.strip() for s in args.symbols.split(",") if s.strip()] if args.symbols else None
+        tf_list = [t.strip() for t in args.timeframes.split(",") if t.strip()] if args.timeframes else None
         result = train_kronos_lora(
             store,
             kronos_repo=args.kronos_repo,
             symbol=args.symbol,
             timeframe=args.timeframe,
+            symbols=sym_list,
+            timeframes=tf_list,
+            all_stored=args.all_stored,
             output_name=args.output_name,
             device=args.device,
             epochs=args.epochs,

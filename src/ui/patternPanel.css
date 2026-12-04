@@ -12,3 +12,8 @@
 .ql-pattern-table th:first-child, .ql-pattern-table td:first-child { text-align: left; }
 .ql-pattern-row { cursor: pointer; }
 .ql-pattern-row:hover { background: var(--hover); }
+.ql-fb-group { display: inline-flex; gap: 4px; justify-content: flex-end; }
+.ql-fb-btn { font: inherit; font-size: 11px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); cursor: pointer; }
+.ql-fb-btn:hover { background: var(--hover); }
+.ql-fb-btn.active-pos { background: rgba(34, 171, 148, 0.25); border-color: #22ab94; }
+.ql-fb-btn.active-neg { background: rgba(242, 54, 69, 0.25); border-color: #f23645; }
