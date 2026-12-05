@@ -70,8 +70,20 @@ const formatKst = (ts: number) =>
   }).format(ts);
 
 const API_BASE = 'http://127.0.0.1:8765';
+const DEFAULT_KOFI_URL = 'https://ko-fi.com/iotalabs';
+const DEFAULT_PATREON_URL = 'https://www.patreon.com/c/u58521853';
+
+function isLocalOrigin(): boolean {
+  if (typeof window === 'undefined') return true;
+  const host = window.location.hostname;
+  return host === '127.0.0.1' || host === 'localhost';
+}
 
 export function createPatternPanel(ctx: PatternPanelContext) {
+  const localMode = isLocalOrigin();
+  const kofiUrl = (import.meta.env?.VITE_KOFI_URL as string | undefined) || DEFAULT_KOFI_URL;
+  const patreonUrl = (import.meta.env?.VITE_PATREON_URL as string | undefined) || DEFAULT_PATREON_URL;
+  const staticOnnxBase = (import.meta.env?.VITE_KRONOS_ONNX_BASE as string | undefined) || './onnx/kronos-mini';
   let currentSymbol = ctx.symbol;
   let currentTimeframe = ctx.timeframe;
   let currentSource = ctx.source;
@@ -113,10 +125,14 @@ export function createPatternPanel(ctx: PatternPanelContext) {
   const kronosModelSelect = h(
     'select',
     { class: 'ql-chart-select', 'aria-label': 'Kronos 모델 선택' },
-    h('option', { value: 'web-mini', selected: true }, 'Kronos-mini (브라우저 WebGPU/WASM · 8.4MB)'),
-    h('option', { value: 'base' }, 'Kronos-base (서버 GPU · 102M · 512봉)'),
-    h('option', { value: 'small' }, 'Kronos-small (서버 GPU · 25M · 512봉)'),
-    h('option', { value: 'mini' }, 'Kronos-mini (서버 GPU · 4M · 2048봉)'),
+    h('option', { value: 'web-mini', selected: true }, 'Kronos-mini (브라우저 WASM · 8.4MB)'),
+    ...(localMode
+      ? [
+          h('option', { value: 'base' }, 'Kronos-base (서버 GPU · 102M · 512봉)'),
+          h('option', { value: 'small' }, 'Kronos-small (서버 GPU · 25M · 512봉)'),
+          h('option', { value: 'mini' }, 'Kronos-mini (서버 GPU · 4M · 2048봉)'),
+        ]
+      : []),
   );
   const predLenSelect = h(
     'select',
@@ -132,19 +148,53 @@ export function createPatternPanel(ctx: PatternPanelContext) {
     h('option', { value: '5', selected: true }, '5경로 (P10-P90)'),
     h('option', { value: '10' }, '10경로 (정밀)'),
   );
-  const forecastBtn = h('button', { class: 'btn', type: 'button' }, 'Kronos 미래 예측');
+  const forecastBtn = h('button', { class: 'btn btn-primary', type: 'button' }, 'Kronos 미래 예측');
   const clearForecastBtn = h('button', { class: 'ql-chart-button', type: 'button' }, '예측 지우기');
+
+  const supportLinks: HTMLElement[] = [];
+  if (kofiUrl) {
+    supportLinks.push(
+      h(
+        'a',
+        {
+          class: 'ql-support-btn ql-kofi-btn',
+          href: kofiUrl,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: 'Ko-fi로 QuantLab 개발 후원하기',
+        },
+        '☕ Ko-fi 후원',
+      ),
+    );
+  }
+  if (patreonUrl) {
+    supportLinks.push(
+      h(
+        'a',
+        {
+          class: 'ql-support-btn ql-patreon-btn',
+          href: patreonUrl,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: 'Patreon으로 QuantLab 후원하기',
+        },
+        'Patreon',
+      ),
+    );
+  }
 
   const statusEl = h(
     'p',
     { class: 'ql-pattern-status', role: 'status' },
-    '불 플래그·헤드앤숄더·망치형 등 패턴 검출과 Kronos 미래 캔들 예측(탐색 참고용)을 차트에 표시합니다.',
+    localMode
+      ? '불 플래그·헤드앤숄더·망치형 등 패턴 검출과 Kronos 미래 캔들 예측(탐색 참고용)을 차트에 표시합니다.'
+      : '브라우저 WASM으로 Kronos-mini AI 미래 캔들 예측(P10~P90, 탐색 참고용)을 서버 없이 바로 실행합니다.',
   );
   const outputEl = h('div');
 
   const controls = h(
     'div',
-    { class: 'ql-pattern-controls' },
+    { class: 'ql-pattern-controls', hidden: !localMode },
     h('label', {}, '패턴', patternSelect),
     h('label', {}, '범위', rangeSelect),
     h('label', {}, '최소 유사도', minSimInput),
@@ -160,16 +210,22 @@ export function createPatternPanel(ctx: PatternPanelContext) {
     h('label', {}, '샘플', sampleSelect),
     forecastBtn,
     clearForecastBtn,
+    ...(supportLinks.length ? [h('span', { class: 'ql-support-group' }, ...supportLinks)] : []),
   );
 
-  const body = h('div', { class: 'ql-pattern-body', hidden: true }, controls, forecastControls, statusEl, outputEl);
-  const titleSpan = h('span', {}, `AI 패턴 검출기 · ${currentSymbol} ${currentTimeframe}`);
-  const toggleHint = h('span', {}, '열기 ▴');
-  const toggle = h('button', { class: 'ql-pattern-toggle', 'aria-expanded': 'false' }, titleSpan, toggleHint);
+  const initialExpanded = !localMode;
+  const body = h('div', { class: 'ql-pattern-body', hidden: !initialExpanded }, controls, forecastControls, statusEl, outputEl);
+  const titleSpan = h(
+    'span',
+    {},
+    localMode ? `AI 패턴 검출기 · ${currentSymbol} ${currentTimeframe}` : `Kronos AI 미래 예측 · ${currentSymbol} ${currentTimeframe}`,
+  );
+  const toggleHint = h('span', {}, initialExpanded ? '닫기 ▾' : '열기 ▴');
+  const toggle = h('button', { class: 'ql-pattern-toggle', 'aria-expanded': String(initialExpanded) }, titleSpan, toggleHint);
   const root = h('section', { class: 'ql-pattern', 'aria-label': 'QuantLab AI 패턴 검출기' }, toggle, body);
 
   const loadPrototypes = async () => {
-    if (prototypesLoaded) return;
+    if (!localMode || prototypesLoaded) return;
     try {
       const res = await fetch(`${API_BASE}/patterns/prototypes`, { signal: AbortSignal.timeout(5_000) });
       if (!res.ok) return;
@@ -373,12 +429,16 @@ export function createPatternPanel(ctx: PatternPanelContext) {
       let data: KronosForecastResult;
       if (model === 'web-mini') {
         if (!webMiniPredictor) {
-          statusEl.textContent = '브라우저 WebGPU/WASM 런타임 및 Kronos-mini INT8 ONNX(8.4MB) 로딩 중… (최초 1회 캐시)';
+          statusEl.textContent = '브라우저 WASM 런타임 및 Kronos-mini INT8 ONNX(8.4MB) 로딩 중… (최초 1회 캐시)';
           const ort = await loadOrtWeb();
-          try {
-            webMiniPredictor = await KronosWebPredictor.load(`${API_BASE}/kronos/onnx/mini`, ort);
-          } catch {
-            webMiniPredictor = await KronosWebPredictor.load('./onnx/kronos-mini', ort);
+          if (localMode) {
+            try {
+              webMiniPredictor = await KronosWebPredictor.load(`${API_BASE}/kronos/onnx/mini`, ort);
+            } catch {
+              webMiniPredictor = await KronosWebPredictor.load(staticOnnxBase, ort);
+            }
+          } else {
+            webMiniPredictor = await KronosWebPredictor.load(staticOnnxBase, ort);
           }
         }
         statusEl.textContent = `브라우저 ${webMiniPredictor.providers[0].toUpperCase()} KV-Cache 추론 중 (${sliced.length}봉 → 향후 ${predLen}봉, ${sampleCount}경로)…`;
@@ -430,16 +490,20 @@ export function createPatternPanel(ctx: PatternPanelContext) {
     currentSource = source;
     currentSymbol = symbol;
     currentTimeframe = timeframe;
-    titleSpan.textContent = `AI 패턴 검출기 · ${symbol} ${timeframe}`;
+    titleSpan.textContent = localMode
+      ? `AI 패턴 검출기 · ${symbol} ${timeframe}`
+      : `Kronos AI 미래 예측 · ${symbol} ${timeframe}`;
   };
 
   const setReplay = (active: boolean) => {
-    controls.hidden = active;
+    controls.hidden = !localMode || active;
     if (active) {
       outputEl.replaceChildren();
       statusEl.textContent = '리플레이 모드: 현재 시점까지의 캔들만 사용해 Kronos 미래 예측을 실행합니다. 세로 기준선 오른쪽에 예측이 표시됩니다.';
     } else {
-      statusEl.textContent = '불 플래그·헤드앤숄더·망치형 등 패턴 검출과 Kronos 미래 캔들 예측(탐색 참고용)을 차트에 표시합니다.';
+      statusEl.textContent = localMode
+        ? '불 플래그·헤드앤숄더·망치형 등 패턴 검출과 Kronos 미래 캔들 예측(탐색 참고용)을 차트에 표시합니다.'
+        : '브라우저 WASM으로 Kronos-mini AI 미래 캔들 예측(P10~P90, 탐색 참고용)을 서버 없이 바로 실행합니다.';
     }
   };
 

@@ -151,8 +151,9 @@ export function createQuantLabResults(onResize: () => void, onReport: (report: Q
     if (!body.hidden && !currentReport) void load();
     onResize();
   });
-  // Load independently of the chart provider and browser-specific saved layout.
-  // A fresh browser starts on Binance; that must not hide local research results.
-  void load();
+  // Load independently of the chart provider and browser-specific saved layout on localhost,
+  // but skip loopback API calls when deployed to public static hosting.
+  const isLocal = typeof window === 'undefined' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+  if (isLocal) void load();
   return { root };
 }

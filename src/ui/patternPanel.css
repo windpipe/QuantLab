@@ -17,3 +17,8 @@
 .ql-fb-btn:hover { background: var(--hover); }
 .ql-fb-btn.active-pos { background: rgba(34, 171, 148, 0.25); border-color: #22ab94; }
 .ql-fb-btn.active-neg { background: rgba(242, 54, 69, 0.25); border-color: #f23645; }
+.ql-support-group { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.ql-support-btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); transition: opacity .15s; }
+.ql-support-btn:hover { opacity: 0.88; }
+.ql-kofi-btn { background: #29abe0; color: #ffffff; border-color: #29abe0; }
+.ql-patreon-btn { background: #ff424d; color: #ffffff; border-color: #ff424d; }

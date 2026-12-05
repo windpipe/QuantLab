@@ -121,6 +121,7 @@ export class App {
   private quantlabReport: QuantLabReport | null = null;
   private quantlabRequest: Promise<QuantLabReport> | null = null;
   private quantlabReplay = false;
+  private readonly localOrigin = typeof window === 'undefined' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
   private patternDetections: DetectedPattern[] = [];
   private kronosForecast: KronosForecastResult | null = null;
   private readonly quantlabResults = createQuantLabResults(() => this.chart?.resize(), (report) => {
@@ -152,6 +153,9 @@ export class App {
   ) {
     this.store = new LayoutStore(storage);
     this.layout = this.store.loadLayout();
+    if (!this.localOrigin && this.layout.source === 'quantlab') {
+      this.layout = { ...this.layout, source: 'binance' };
+    }
     this.symbolSearch = createSymbolSearch({
       storage,
       currentSource: () => this.layout.source,
@@ -357,7 +361,7 @@ export class App {
   }
 
   private updateHeader(): void {
-    this.quantlabResults.root.hidden = this.quantlabReplay;
+    this.quantlabResults.root.hidden = !this.localOrigin || this.quantlabReplay;
     this.patternPanel.setContext(this.layout.source, this.layout.symbol, this.layout.timeframe);
     this.patternPanel.setReplay(this.quantlabReplay);
     if (this.layout.source !== 'quantlab' || this.layout.symbol !== 'BTCUSDT' || this.layout.timeframe !== '5m') {
@@ -392,7 +396,7 @@ export class App {
 
   onReplayChange(active: boolean): void {
     this.quantlabReplay = active;
-    this.quantlabResults.root.hidden = active;
+    this.quantlabResults.root.hidden = !this.localOrigin || active;
     this.patternPanel.setReplay(active);
     this.chart.removeOverlay({ groupId: QUANTLAB_FILL_GROUP });
     this.chart.removeOverlay({ groupId: QUANTLAB_PATTERN_GROUP });

@@ -27,9 +27,9 @@ Updated 2026-11-27 KST after the repository audit. P0 steps below are historical
    3-model server Kronos forecast (`base`/`small`/`mini`) with Replay-anchored vertical origin line,
    and browser-side `Kronos-mini` INT8 KV-Cache ONNX (`src/ai/kronosWeb.ts`, 8.4MB WASM SIMD)
    are implemented and verified (29 Pytest + 670 Vitest passing). Next:
-   - Visually verify the fixed browser `Kronos-mini` WASM forecast on `http://127.0.0.1:5173`
-     after page refresh (confirming no vertical-line artifacts and seamless bar-0 continuity).
-   - Optionally export FP16/WebGPU-native `Kronos-mini` if GPU-accelerated browser inference is desired later.
+   - Deployed public static Kronos WASM chart to Cloudflare Pages (`https://quantlab-kronos.pages.dev`) with Ko-fi and Patreon links. Next:
+     - Open `https://quantlab-kronos.pages.dev` on desktop/mobile to verify live Binance chart, Kronos-mini WASM forecast, and Ko-fi/Patreon buttons.
+     - Optionally attach a custom domain or add Cloudflare Pages Functions for Patreon/Ko-fi member-gated features later.
    - See `docs/windpipe/PATTERN_DETECTOR_DESIGN.md` and `PATTERN_CLASSIFIER_STRATEGY.md`.
 
 Use a writable `--data-root` for local API checks. The managed audit session could
