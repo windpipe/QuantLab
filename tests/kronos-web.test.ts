@@ -11,9 +11,13 @@ import {
 } from '../src/ai/kronosWeb';
 
 describe('kronosWeb runtime', () => {
-  it('prefers WebGPU when navigator.gpu adapter is available and falls back to WASM otherwise', async () => {
-    const withGpu = await detectExecutionProviders({ gpu: { requestAdapter: async () => ({ name: 'mock-gpu' }) } });
+  it('prefers WebGPU for FP models, uses WASM for INT8 models, and falls back to WASM without GPU', async () => {
+    const mockGpu = { gpu: { requestAdapter: async () => ({ name: 'mock-gpu' }) } };
+    const withGpu = await detectExecutionProviders(mockGpu);
     expect(withGpu).toEqual(['webgpu', 'wasm']);
+
+    const int8WithGpu = await detectExecutionProviders(mockGpu, { quantizedInt8: true });
+    expect(int8WithGpu).toEqual(['wasm']);
 
     const noAdapter = await detectExecutionProviders({ gpu: { requestAdapter: async () => null } });
     expect(noAdapter).toEqual(['wasm']);
@@ -70,6 +74,7 @@ describe('kronosWeb runtime', () => {
 
     const s1CallLens: number[] = [];
     const pastLens: number[] = [];
+    const decCallLens: number[] = [];
 
     class MockTensor implements OrtTensorLike {
       constructor(
@@ -110,8 +115,9 @@ describe('kronosWeb runtime', () => {
               if (which === 2) {
                 return { s2_logits: new MockTensor('float32', new Float32Array(4).fill(1), [1, 1, 4]) };
               }
-              const predLen = feeds.s1_ids.dims[1];
-              return { x_norm: new MockTensor('float32', new Float32Array(predLen * 6).fill(0.2), [1, predLen, 6]) };
+              const decLen = feeds.s1_ids.dims[1];
+              decCallLens.push(decLen);
+              return { x_norm: new MockTensor('float32', new Float32Array(decLen * 6).fill(0.2), [1, decLen, 6]) };
             },
           };
         },
@@ -142,6 +148,8 @@ describe('kronosWeb runtime', () => {
     // Verify 1 prefill (qLen=20, pastLen=0) followed by 3 KV-Cache 1-step decodes (qLen=1, pastLen=20,21,22)
     expect(s1CallLens).toEqual([20, 1, 1, 1]);
     expect(pastLens).toEqual([0, 20, 21, 22]);
+    // Verify tokenizer_decode receives full context (20 hist + 4 gen = 24)
+    expect(decCallLens).toEqual([24]);
     expect(res.device).toBe('webgpu');
     expect(res.candles).toHaveLength(4);
     expect(res.bands).toHaveLength(4);

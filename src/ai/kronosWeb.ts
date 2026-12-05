@@ -35,6 +35,7 @@ export interface KronosOnnxManifest {
   s1_vocab_size: number;
   s2_vocab_size: number;
   kv_cache: boolean;
+  quantized_int8?: boolean;
   files: Record<string, { active_file: string; active_mb: number; sha256: string }>;
 }
 
@@ -71,10 +72,18 @@ export async function loadOrtWeb(cdnBase = ORT_CDN_BASE): Promise<OrtLike> {
   return cachedOrt;
 }
 
-/** Detect WebGPU availability and return execution providers in priority order: ['webgpu', 'wasm'] or ['wasm']. */
+/**
+ * Detect execution providers in priority order.
+ *
+ * Dynamic INT8 ONNX models (`DynamicQuantizeLinear` + `MatMulInteger`) must run on WASM SIMD
+ * because `onnxruntime-web` WebGPU EP does not natively support those INT8 CPU ops and can
+ * corrupt mixed-EP outputs. FP32/FP16 models prefer WebGPU with WASM fallback.
+ */
 export async function detectExecutionProviders(
   nav: { gpu?: { requestAdapter?: () => Promise<unknown | null> } } | undefined = typeof navigator !== 'undefined' ? (navigator as unknown as { gpu?: { requestAdapter?: () => Promise<unknown | null> } }) : undefined,
+  options: { quantizedInt8?: boolean } = {},
 ): Promise<Array<'webgpu' | 'wasm'>> {
+  if (options.quantizedInt8) return ['wasm'];
   try {
     if (nav?.gpu?.requestAdapter) {
       const adapter = await nav.gpu.requestAdapter();
@@ -232,7 +241,7 @@ export class KronosWebPredictor {
     const manifestRes = await fetcher(`${base}/manifest.json`);
     if (!manifestRes.ok) throw new Error(`Failed to load Kronos ONNX manifest (${manifestRes.status})`);
     const manifest = (await manifestRes.json()) as KronosOnnxManifest;
-    const providers = options.providers ?? (await detectExecutionProviders());
+    const providers = options.providers ?? (await detectExecutionProviders(undefined, { quantizedInt8: Boolean(manifest.quantized_int8) }));
 
     const loadSession = async (name: string) => {
       const file = manifest.files[name]?.active_file;
@@ -327,11 +336,28 @@ export class KronosWebPredictor {
         }
       }
 
+      // Concatenate historical tokens + generated tokens (capped to max_context from the right)
+      // because Kronos tokenizer_decode is a causal Transformer decoder that needs history context.
+      const totalLen = seqLen + predLen;
+      const fullLen = Math.min(totalLen, this.manifest.max_context);
+      const histKeep = fullLen - predLen;
+      const histOffset = seqLen - histKeep;
+      const fullS1 = new BigInt64Array(fullLen);
+      const fullS2 = new BigInt64Array(fullLen);
+      if (histKeep > 0) {
+        fullS1.set(histS1.subarray(histOffset, seqLen), 0);
+        fullS2.set(histS2.subarray(histOffset, seqLen), 0);
+      }
+      fullS1.set(genS1, histKeep);
+      fullS2.set(genS2, histKeep);
+
       const decOut = await this.decSession.run({
-        s1_ids: new this.ort.Tensor('int64', genS1, [1, predLen]),
-        s2_ids: new this.ort.Tensor('int64', genS2, [1, predLen]),
+        s1_ids: new this.ort.Tensor('int64', fullS1, [1, fullLen]),
+        s2_ids: new this.ort.Tensor('int64', fullS2, [1, fullLen]),
       });
-      allPaths.push(decOut.x_norm.data as Float32Array);
+      const decData = decOut.x_norm.data as Float32Array;
+      const tailStart = (fullLen - predLen) * 6;
+      allPaths.push(Float32Array.from(decData.subarray(tailStart, tailStart + predLen * 6)));
     }
 
     // 4. Average predicted candles & compute P10/P50/P90 across trajectories

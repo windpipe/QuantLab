@@ -323,3 +323,7 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
     `src/ui/patternPanel.ts` with static `./onnx/kronos-mini` fallback.
   - Re-verified: `pytest -q` (29 passed), `tsc --noEmit`, `vitest run` (670 passed,
     3 opt-in skipped), `vite build` (314ms), and MCP `tsc` all passed.
+- Fixed browser `Kronos-mini` INT8 vertical-line chart artifacts (`src/ai/kronosWeb.ts`, `tests/kronos-web.test.ts`):
+  - Root cause #1 (verified in headless Chrome with RTX 3090 WebGPU): `onnxruntime-web@1.21.0` WebGPU EP corrupts dynamic INT8 (`DynamicQuantizeLinear` + `MatMulInteger`) models (`O=-2.54e8`, `C=+1.01e8`, `genS2=0`), drawing full-height vertical wicks across the forecast zone; pure WASM SIMD produces exact BTC 5m candles matching Python ORT CPU. Updated `detectExecutionProviders()` and `KronosWebPredictor.load()` to route `manifest.quantized_int8` models directly to `['wasm']` while keeping WebGPU-first for FP32/FP16 models.
+  - Root cause #2: `tokenizer_decode` is a causal Transformer decoder; passing only `genS1`/`genS2` shifted `bar0` by ~$288. Updated `KronosWebPredictor.forecast()` to concatenate `[histS1, genS1]` / `[histS2, genS2]` (capped to `max_context`) before decoding and slice the last `predLen` bars (`bar0 O=62894.7` vs `last_close=62895.36`).
+  - Verified: `pytest -q` (29 passed), `tsc --noEmit`, `vitest run` (670 passed, 3 opt-in skipped), `vite build` (271ms), and MCP `tsc` all passed.

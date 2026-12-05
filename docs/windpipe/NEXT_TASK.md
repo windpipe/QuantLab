@@ -21,16 +21,15 @@ Updated 2026-11-27 KST after the repository audit. P0 steps below are historical
 4. Next production tasks: catalog range-query scaling/partition compaction,
    explicit correction/repair workflow, retry/rate-limit hardening, provider and
    calendar automation, real Data Manager coverage UI, richer research engine.
-5. Pattern classifier research (branch `feature/pattern-research`, stacked on
-   `codex/bootstrap-market-engine` until PR #1 merges to `develop`): Phase A core
-   engine (`quantlab/research/`, `eval.py`, FastAPI `/patterns/*`, `quantlabPattern`
-   overlay, `src/ui/patternPanel.ts`, 25 Pytest + 665 Vitest passing) and initial
-   105,180-bar BTC 5m CPU baseline benchmark are complete. Next:
-   - Run uncapped full-year reference-set `Precision@20` evaluation and swap in
-     `KronosPatternEncoder` (`Kronos-small`) to verify Go/No-Go (`Precision@20 >= 60%`
-     and lift over `cpu-ohlcv-l32`).
-   - Add Phase B Contrastive LoRA training (`train_lora.py`) if Go criteria pass,
-     and visually verify `AI 패턴 연구` panel + `quantlabPattern` overlays in browser.
+5. Pattern classifier & Kronos forecast research (branch `feature/pattern-research`, stacked on
+   `codex/bootstrap-market-engine` until PR #1 merges to `develop`): Phase A pattern scanner
+   (`cpu-ohlcv-l32` + FAISS default), Active Learning (`👍/👎`), Phase B LoRA trainer,
+   3-model server Kronos forecast (`base`/`small`/`mini`) with Replay-anchored vertical origin line,
+   and browser-side `Kronos-mini` INT8 KV-Cache ONNX (`src/ai/kronosWeb.ts`, 8.4MB WASM SIMD)
+   are implemented and verified (29 Pytest + 670 Vitest passing). Next:
+   - Visually verify the fixed browser `Kronos-mini` WASM forecast on `http://127.0.0.1:5173`
+     after page refresh (confirming no vertical-line artifacts and seamless bar-0 continuity).
+   - Optionally export FP16/WebGPU-native `Kronos-mini` if GPU-accelerated browser inference is desired later.
    - See `docs/windpipe/PATTERN_DETECTOR_DESIGN.md` and `PATTERN_CLASSIFIER_STRATEGY.md`.
 
 Use a writable `--data-root` for local API checks. The managed audit session could
