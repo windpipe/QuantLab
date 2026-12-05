@@ -48,6 +48,28 @@ export interface RawCandleInput {
 }
 
 const CACHE_NAME = 'quantlab-kronos-onnx-v1';
+const ORT_CDN_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist';
+
+let cachedOrt: Promise<OrtLike> | null = null;
+
+/** Lazily load `onnxruntime-web` (WebGPU + WASM) from CDN only when browser inference is requested. */
+export async function loadOrtWeb(cdnBase = ORT_CDN_BASE): Promise<OrtLike> {
+  if (!cachedOrt) {
+    cachedOrt = (async () => {
+      const mod = (await import(/* @vite-ignore */ `${cdnBase}/ort.webgpu.min.mjs`)) as unknown as OrtLike & {
+        env?: { wasm?: { wasmPaths?: string } };
+      };
+      if (mod.env?.wasm) {
+        mod.env.wasm.wasmPaths = `${cdnBase}/`;
+      }
+      return mod;
+    })().catch((err) => {
+      cachedOrt = null;
+      throw err;
+    });
+  }
+  return cachedOrt;
+}
 
 /** Detect WebGPU availability and return execution providers in priority order: ['webgpu', 'wasm'] or ['wasm']. */
 export async function detectExecutionProviders(
@@ -232,10 +254,11 @@ export class KronosWebPredictor {
   async forecast(
     candles: readonly RawCandleInput[],
     predLen = 24,
-    options: { temperature?: number; topP?: number; rng?: () => number } = {},
+    options: { sampleCount?: number; temperature?: number; topP?: number; rng?: () => number } = {},
   ): Promise<KronosForecastResult> {
     if (candles.length < 16) throw new Error('KronosWebPredictor requires at least 16 candles');
     const t0 = performance.now();
+    const sampleCount = Math.max(1, Math.min(options.sampleCount ?? 1, 10));
     const temp = options.temperature ?? 1.0;
     const topP = options.topP ?? 0.9;
     const rng = options.rng ?? Math.random;
@@ -245,16 +268,16 @@ export class KronosWebPredictor {
     const stepMs = sliced[seqLen - 1].time - sliced[seqLen - 2].time;
     const { norm, mean, std } = prepareKronos6ch(sliced);
 
-    // 1. Tokenize historical window
+    // 1. Tokenize historical window once
     const xTensor = new this.ort.Tensor('float32', norm, [1, seqLen, 6]);
     const tokOut = await this.encSession.run({ x_norm: xTensor });
     const histS1 = tokOut.s1_ids.data as BigInt64Array;
     const histS2 = tokOut.s2_ids.data as BigInt64Array;
 
-    // 2. Prefill KV-Cache with full historical tokens (past_len = 0)
+    // 2. Prefill KV-Cache once with full historical tokens (past_len = 0)
     const { n_layers, n_heads, head_dim, s1_vocab_size, s2_vocab_size } = this.manifest;
-    let pastK: OrtTensorLike = new this.ort.Tensor('float32', new Float32Array(0), [n_layers, 1, n_heads, 0, head_dim]);
-    let pastV: OrtTensorLike = new this.ort.Tensor('float32', new Float32Array(0), [n_layers, 1, n_heads, 0, head_dim]);
+    const emptyK: OrtTensorLike = new this.ort.Tensor('float32', new Float32Array(0), [n_layers, 1, n_heads, 0, head_dim]);
+    const emptyV: OrtTensorLike = new this.ort.Tensor('float32', new Float32Array(0), [n_layers, 1, n_heads, 0, head_dim]);
 
     const histTimes = sliced.map((c) => c.time);
     const histStamp = new this.ort.Tensor('float32', buildTimeStamps(histTimes), [1, seqLen, 5]);
@@ -262,80 +285,106 @@ export class KronosWebPredictor {
       s1_ids: new this.ort.Tensor('int64', BigInt64Array.from(histS1), [1, seqLen]),
       s2_ids: new this.ort.Tensor('int64', BigInt64Array.from(histS2), [1, seqLen]),
       stamp: histStamp,
-      past_k: pastK,
-      past_v: pastV,
+      past_k: emptyK,
+      past_v: emptyV,
     });
-    pastK = prefillOut.present_k;
-    pastV = prefillOut.present_v;
-    let curS1Logits = prefillOut.s1_logits.data as Float32Array;
-    let curContext = prefillOut.context_last;
+    const futureTimes: number[] = Array.from({ length: predLen }, (_, step) => histTimes[seqLen - 1] + (step + 1) * stepMs);
 
-    // 3. O(1)-per-step KV-Cache autoregressive decode loop
-    const genS1 = new BigInt64Array(predLen);
-    const genS2 = new BigInt64Array(predLen);
-    const futureTimes: number[] = [];
+    // 3. Run `sampleCount` KV-Cache trajectories reusing the prefilled KV-Cache!
+    const allPaths: Float32Array[] = [];
+    for (let s = 0; s < sampleCount; s++) {
+      let pastK = prefillOut.present_k;
+      let pastV = prefillOut.present_v;
+      let curS1Logits = prefillOut.s1_logits.data as Float32Array;
+      let curContext = prefillOut.context_last;
 
-    for (let step = 0; step < predLen; step++) {
-      const fTime = histTimes[seqLen - 1] + (step + 1) * stepMs;
-      futureTimes.push(fTime);
+      const genS1 = new BigInt64Array(predLen);
+      const genS2 = new BigInt64Array(predLen);
 
-      const lastOffset = curS1Logits.length - s1_vocab_size;
-      const nextS1 = sampleTopP(curS1Logits, lastOffset, s1_vocab_size, temp, topP, rng);
-      const s1NextTensor = new this.ort.Tensor('int64', BigInt64Array.from([BigInt(nextS1)]), [1, 1]);
-      const s2Out = await this.s2Session.run({ context_last: curContext, s1_next: s1NextTensor });
-      const s2Logits = s2Out.s2_logits.data as Float32Array;
-      const nextS2 = sampleTopP(s2Logits, 0, s2_vocab_size, temp, topP, rng);
+      for (let step = 0; step < predLen; step++) {
+        const lastOffset = curS1Logits.length - s1_vocab_size;
+        const nextS1 = sampleTopP(curS1Logits, lastOffset, s1_vocab_size, temp, topP, rng);
+        const s1NextTensor = new this.ort.Tensor('int64', BigInt64Array.from([BigInt(nextS1)]), [1, 1]);
+        const s2Out = await this.s2Session.run({ context_last: curContext, s1_next: s1NextTensor });
+        const s2Logits = s2Out.s2_logits.data as Float32Array;
+        const nextS2 = sampleTopP(s2Logits, 0, s2_vocab_size, temp, topP, rng);
 
-      genS1[step] = BigInt(nextS1);
-      genS2[step] = BigInt(nextS2);
+        genS1[step] = BigInt(nextS1);
+        genS2[step] = BigInt(nextS2);
 
-      if (step + 1 < predLen) {
-        const stepOut = await this.s1KvSession.run({
-          s1_ids: s1NextTensor,
-          s2_ids: new this.ort.Tensor('int64', BigInt64Array.from([BigInt(nextS2)]), [1, 1]),
-          stamp: new this.ort.Tensor('float32', buildTimeStamps([fTime]), [1, 1, 5]),
-          past_k: pastK,
-          past_v: pastV,
-        });
-        pastK = stepOut.present_k;
-        pastV = stepOut.present_v;
-        curS1Logits = stepOut.s1_logits.data as Float32Array;
-        curContext = stepOut.context_last;
+        if (step + 1 < predLen) {
+          const stepOut = await this.s1KvSession.run({
+            s1_ids: s1NextTensor,
+            s2_ids: new this.ort.Tensor('int64', BigInt64Array.from([BigInt(nextS2)]), [1, 1]),
+            stamp: new this.ort.Tensor('float32', buildTimeStamps([futureTimes[step]]), [1, 1, 5]),
+            past_k: pastK,
+            past_v: pastV,
+          });
+          pastK = stepOut.present_k;
+          pastV = stepOut.present_v;
+          curS1Logits = stepOut.s1_logits.data as Float32Array;
+          curContext = stepOut.context_last;
+        }
       }
+
+      const decOut = await this.decSession.run({
+        s1_ids: new this.ort.Tensor('int64', genS1, [1, predLen]),
+        s2_ids: new this.ort.Tensor('int64', genS2, [1, predLen]),
+      });
+      allPaths.push(decOut.x_norm.data as Float32Array);
     }
 
-    // 4. Decode generated tokens back to OHLCV and inverse-normalize
-    const decOut = await this.decSession.run({
-      s1_ids: new this.ort.Tensor('int64', genS1, [1, predLen]),
-      s2_ids: new this.ort.Tensor('int64', genS2, [1, predLen]),
-    });
-    const decoded = decOut.x_norm.data as Float32Array;
+    // 4. Average predicted candles & compute P10/P50/P90 across trajectories
+    const percentile = (vals: number[], p: number) => {
+      const sorted = [...vals].sort((a, b) => a - b);
+      const idx = (p / 100) * (sorted.length - 1);
+      const lo = Math.floor(idx);
+      const hi = Math.ceil(idx);
+      return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+    };
 
     const forecastCandles: ForecastCandle[] = [];
     const bands: ForecastBand[] = [];
+    const endCloses: number[] = [];
+
     for (let k = 0; k < predLen; k++) {
-      const o = decoded[k * 6 + 0] * (std[0] + 1e-5) + mean[0];
-      const h = decoded[k * 6 + 1] * (std[1] + 1e-5) + mean[1];
-      const l = decoded[k * 6 + 2] * (std[2] + 1e-5) + mean[2];
-      const c = decoded[k * 6 + 3] * (std[3] + 1e-5) + mean[3];
-      const v = Math.max(0, decoded[k * 6 + 4] * (std[4] + 1e-5) + mean[4]);
-      const hi = Math.max(h, o, c);
-      const lo = Math.min(l, o, c);
-      forecastCandles.push({ time: futureTimes[k], open: o, high: hi, low: lo, close: c, volume: v });
-      bands.push({ time: futureTimes[k], p10: lo, p50: c, p90: hi });
+      let sumO = 0, sumH = 0, sumL = 0, sumC = 0, sumV = 0;
+      const stepCloses: number[] = [];
+      for (const decoded of allPaths) {
+        const o = decoded[k * 6 + 0] * (std[0] + 1e-5) + mean[0];
+        const h = decoded[k * 6 + 1] * (std[1] + 1e-5) + mean[1];
+        const l = decoded[k * 6 + 2] * (std[2] + 1e-5) + mean[2];
+        const c = decoded[k * 6 + 3] * (std[3] + 1e-5) + mean[3];
+        const v = Math.max(0, decoded[k * 6 + 4] * (std[4] + 1e-5) + mean[4]);
+        sumO += o; sumH += h; sumL += l; sumC += c; sumV += v;
+        stepCloses.push(c);
+      }
+      if (k === predLen - 1) endCloses.push(...stepCloses);
+      const o = sumO / sampleCount;
+      const c = sumC / sampleCount;
+      const hi = Math.max(sumH / sampleCount, o, c);
+      const lo = Math.min(sumL / sampleCount, o, c);
+      forecastCandles.push({ time: futureTimes[k], open: o, high: hi, low: lo, close: c, volume: sumV / sampleCount });
+      bands.push({
+        time: futureTimes[k],
+        p10: sampleCount > 1 ? percentile(stepCloses, 10) : lo,
+        p50: sampleCount > 1 ? percentile(stepCloses, 50) : c,
+        p90: sampleCount > 1 ? percentile(stepCloses, 90) : hi,
+      });
     }
 
     const lastClose = sliced[seqLen - 1].close;
-    const endClose = forecastCandles[predLen - 1].close;
+    const endClose = bands[predLen - 1].p50;
     const expectedChangePct = ((endClose / lastClose) - 1) * 100;
+    const upsideProb = endCloses.filter((c) => c > lastClose).length / Math.max(1, endCloses.length);
 
     return {
-      model_key: this.manifest.model_key,
+      model_key: `${this.manifest.model_key}-web`,
       model_id: this.manifest.model_id,
       device: this.providers[0] ?? 'wasm',
       context_bars: seqLen,
       pred_len: predLen,
-      sample_count: 1,
+      sample_count: sampleCount,
       step_ms: stepMs,
       anchor_times: [sliced[seqLen - 2].time, sliced[seqLen - 1].time],
       anchor_closes: [sliced[seqLen - 2].close, lastClose],
@@ -344,7 +393,7 @@ export class KronosWebPredictor {
         last_close: lastClose,
         predicted_end_close: endClose,
         expected_change_pct: Math.round(expectedChangePct * 1000) / 1000,
-        upside_prob: endClose > lastClose ? 1 : 0,
+        upside_prob: Math.round(upsideProb * 10000) / 10000,
         p10_end_pct: Math.round(((bands[predLen - 1].p10 / lastClose) - 1) * 100000) / 1000,
         p90_end_pct: Math.round(((bands[predLen - 1].p90 / lastClose) - 1) * 100000) / 1000,
       },

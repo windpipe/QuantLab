@@ -3,6 +3,7 @@ import './patternPanel.css';
 import type { KLineData } from 'klinecharts';
 import type { DetectedPattern } from '../chart/quantlabPatterns';
 import type { KronosForecastResult } from '../chart/quantlabForecast';
+import { KronosWebPredictor, loadOrtWeb } from '../ai/kronosWeb';
 
 export interface PatternPanelContext {
   symbol: string;
@@ -112,9 +113,10 @@ export function createPatternPanel(ctx: PatternPanelContext) {
   const kronosModelSelect = h(
     'select',
     { class: 'ql-chart-select', 'aria-label': 'Kronos 모델 선택' },
-    h('option', { value: 'base', selected: true }, 'Kronos-base (102M · 정밀 · 512봉)'),
-    h('option', { value: 'small' }, 'Kronos-small (25M · 빠름 · 512봉)'),
-    h('option', { value: 'mini' }, 'Kronos-mini (4M · 장기 · 2048봉)'),
+    h('option', { value: 'web-mini', selected: true }, 'Kronos-mini (브라우저 WebGPU/WASM · 8.4MB)'),
+    h('option', { value: 'base' }, 'Kronos-base (서버 GPU · 102M · 512봉)'),
+    h('option', { value: 'small' }, 'Kronos-small (서버 GPU · 25M · 512봉)'),
+    h('option', { value: 'mini' }, 'Kronos-mini (서버 GPU · 4M · 2048봉)'),
   );
   const predLenSelect = h(
     'select',
@@ -346,6 +348,8 @@ export function createPatternPanel(ctx: PatternPanelContext) {
     statusEl.textContent = '차트 패턴 오버레이를 지웠습니다.';
   });
 
+  let webMiniPredictor: KronosWebPredictor | null = null;
+
   forecastBtn.addEventListener('click', async () => {
     const bars = ctx.bars();
     if (bars.length < 16) {
@@ -353,7 +357,9 @@ export function createPatternPanel(ctx: PatternPanelContext) {
       return;
     }
     const model = kronosModelSelect.value;
-    const maxCtx = model === 'mini' ? 2048 : 512;
+    const predLen = Number(predLenSelect.value) || 24;
+    const sampleCount = Number(sampleSelect.value) || 5;
+    const maxCtx = model === 'mini' ? 2048 : model === 'web-mini' ? 512 : 512;
     const sliced = bars.slice(-maxCtx).map((b) => ({
       time: b.timestamp,
       open: b.open,
@@ -363,24 +369,39 @@ export function createPatternPanel(ctx: PatternPanelContext) {
       volume: b.volume ?? 0,
     }));
     forecastBtn.disabled = true;
-    statusEl.textContent = `Kronos-${model} 예측 실행 중 (${sliced.length}봉 입력 → 향후 ${predLenSelect.value}봉)… 첫 실행 시 모델 다운로드로 수 초 걸릴 수 있습니다.`;
     try {
-      const res = await fetch(`${API_BASE}/kronos/forecast`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          pred_len: Number(predLenSelect.value) || 24,
-          sample_count: Number(sampleSelect.value) || 5,
-          candles: sliced,
-        }),
-        signal: AbortSignal.timeout(120_000),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || `HTTP ${res.status}`);
+      let data: KronosForecastResult;
+      if (model === 'web-mini') {
+        if (!webMiniPredictor) {
+          statusEl.textContent = '브라우저 WebGPU/WASM 런타임 및 Kronos-mini INT8 ONNX(8.4MB) 로딩 중… (최초 1회 캐시)';
+          const ort = await loadOrtWeb();
+          try {
+            webMiniPredictor = await KronosWebPredictor.load(`${API_BASE}/kronos/onnx/mini`, ort);
+          } catch {
+            webMiniPredictor = await KronosWebPredictor.load('./onnx/kronos-mini', ort);
+          }
+        }
+        statusEl.textContent = `브라우저 ${webMiniPredictor.providers[0].toUpperCase()} KV-Cache 추론 중 (${sliced.length}봉 → 향후 ${predLen}봉, ${sampleCount}경로)…`;
+        data = await webMiniPredictor.forecast(sliced, predLen, { sampleCount });
+      } else {
+        statusEl.textContent = `Kronos-${model} 서버 예측 실행 중 (${sliced.length}봉 입력 → 향후 ${predLen}봉)… 첫 실행 시 모델 다운로드로 수 초 걸릴 수 있습니다.`;
+        const res = await fetch(`${API_BASE}/kronos/forecast`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            pred_len: predLen,
+            sample_count: sampleCount,
+            candles: sliced,
+          }),
+          signal: AbortSignal.timeout(120_000),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || `HTTP ${res.status}`);
+        }
+        data = (await res.json()) as KronosForecastResult;
       }
-      const data = (await res.json()) as KronosForecastResult;
       ctx.onForecast(data);
       const s = data.summary;
       const sign = s.expected_change_pct >= 0 ? '+' : '';

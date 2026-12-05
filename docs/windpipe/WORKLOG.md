@@ -313,3 +313,13 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
   KV-Cache decode loop returning `KronosForecastResult`) and `tests/kronos-web.test.ts`.
 - Verified locally: `pytest -q` (29 passed), `tsc --noEmit`, `vitest run`
   (670 passed, 3 opt-in skipped), `vite build` (346ms), and MCP `tsc` all passed.
+- Wired browser-side `Kronos-mini` INT8 KV-Cache ONNX serving into QuantLab web app:
+  - Added `GET /kronos/onnx/{model_key}/{filename}` in `quantlab/api.py` (loopback,
+    strict filename validation, serves from `{data_root}/pattern_research/onnx/` or
+    `.test-tmp/onnx-export/`).
+  - Added lazy CDN `loadOrtWeb()` and multi-path P10-P90 Monte Carlo trajectory
+    aggregation to `src/ai/kronosWeb.ts`.
+  - Added `Kronos-mini (브라우저 WebGPU/WASM · 8.4MB)` option (default) in
+    `src/ui/patternPanel.ts` with static `./onnx/kronos-mini` fallback.
+  - Re-verified: `pytest -q` (29 passed), `tsc --noEmit`, `vitest run` (670 passed,
+    3 opt-in skipped), `vite build` (314ms), and MCP `tsc` all passed.

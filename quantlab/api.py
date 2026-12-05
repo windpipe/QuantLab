@@ -5,6 +5,7 @@ import json
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .model import TIMEFRAMES, series
@@ -289,6 +290,24 @@ def create_app(root=None):
     @app.get("/kronos/models")
     def list_kronos_models():
         return {"models": list(KRONOS_MODELS.values())}
+
+    @app.get("/kronos/onnx/{model_key}/{filename}")
+    def serve_kronos_onnx(model_key: str, filename: str):
+        if model_key not in KRONOS_MODELS:
+            raise HTTPException(404, "Unknown Kronos model")
+        if "/" in filename or "\\" in filename or ".." in filename or not (filename == "manifest.json" or filename.endswith(".onnx")):
+            raise HTTPException(400, "Invalid ONNX asset filename")
+        from pathlib import Path
+
+        candidates = [
+            store().root / "pattern_research" / "onnx" / f"kronos-{model_key}" / filename,
+            Path(__file__).resolve().parents[1] / ".test-tmp" / "onnx-export" / f"kronos-{model_key}" / filename,
+        ]
+        for path in candidates:
+            if path.is_file():
+                media_type = "application/json" if filename.endswith(".json") else "application/octet-stream"
+                return FileResponse(path, media_type=media_type)
+        raise HTTPException(404, f"Exported ONNX asset not found. Run: python -m quantlab.research.cli export-onnx --model {model_key}")
 
     @app.post("/kronos/forecast")
     def run_kronos_forecast(req: KronosForecastRequest):
