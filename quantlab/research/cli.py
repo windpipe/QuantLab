@@ -60,8 +60,26 @@ def main():
     tr.add_argument("--lr", type=float, default=3e-4)
     tr.add_argument("--device", default="cuda:0")
 
+    ex = sub.add_parser("export-onnx", help="Export Kronos (mini/small/base) with KV-Cache + INT8 to ONNX for WebGPU/WASM")
+    ex.add_argument("--model", choices=("mini", "small", "base"), default="mini")
+    ex.add_argument("--output-dir", default=None)
+    ex.add_argument("--kronos-repo", default=os.environ.get("KRONOS_REPO_PATH"))
+    ex.add_argument("--no-int8", action="store_true")
+
     args = parser.parse_args()
     store = Store(args.data_root)
+    if args.command == "export-onnx":
+        from pathlib import Path
+        from .export_onnx import export_kronos_onnx
+        out_dir = args.output_dir or str(Path(args.data_root) / "pattern_research" / "onnx" / f"kronos-{args.model}")
+        result = export_kronos_onnx(
+            output_dir=out_dir,
+            model_key=args.model,
+            kronos_repo=args.kronos_repo,
+            quantize_int8=not args.no_int8,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
     if args.command == "train-lora":
         from .train_lora import train_kronos_lora
         sym_list = [s.strip() for s in args.symbols.split(",") if s.strip()] if args.symbols else None

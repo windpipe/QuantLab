@@ -298,3 +298,18 @@ Date / branch / goal; changes and files; commands and actual results; commit/PR;
   steps forward so real candles overlay the forecast directly.
 - Verified locally: `tsc --noEmit`, `vitest run` (667 passed, 3 opt-in skipped),
   `vite build` (256ms), and MCP `tsc` all passed.
+
+## 2026-12-05 KST — Kronos Web/Mobile optimization (KV-Cache ONNX + WebGPU/WASM runtime)
+
+- Added `quantlab/research/export_onnx.py` and `cli.py export-onnx`:
+  - Exports 4 opset-17 ONNX subgraphs (`tokenizer_encode`, `kronos_decode_s1_kv`,
+    `kronos_decode_s2`, `tokenizer_decode` with arithmetic bit-unpacking for opset-17
+    WebGPU/WASM compatibility) + RoPE-offset KV-Cache + INT8 dynamic quantization.
+  - Real `NeoQuasar/Kronos-mini` export verified: `kv_parity_max_abs_diff = 6.2e-06`,
+    total INT8 size `8.411 MB` (`31.994 MB` FP32), ONNX Runtime CPU 512->24 bar
+    forecast elapsed `405.78 ms`.
+- Added `src/ai/kronosWeb.ts` (`detectExecutionProviders` WebGPU-first + WASM fallback,
+  Cache API model caching, `prepareKronos6ch`, `sampleTopP`, `KronosWebPredictor`
+  KV-Cache decode loop returning `KronosForecastResult`) and `tests/kronos-web.test.ts`.
+- Verified locally: `pytest -q` (29 passed), `tsc --noEmit`, `vitest run`
+  (670 passed, 3 opt-in skipped), `vite build` (346ms), and MCP `tsc` all passed.
